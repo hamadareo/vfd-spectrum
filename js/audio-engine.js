@@ -550,7 +550,21 @@
         o.start(t);
         o.stop(t + dur + 0.01);
       };
-      if (kind === 'down') {
+      if (kind === 'beep') {
+        // the confirmation "pip" of a 90s head unit: a short, slightly buzzy tone
+        const o = c.createOscillator();
+        o.type = 'square';
+        o.frequency.value = arg || 2350;
+        const e = c.createGain();
+        e.gain.setValueAtTime(0.0001, t);
+        e.gain.linearRampToValueAtTime(0.045, t + 0.004);
+        e.gain.setValueAtTime(0.045, t + 0.042);
+        e.gain.linearRampToValueAtTime(0.0001, t + 0.052);
+        o.connect(e);
+        e.connect(out);
+        o.start(t + 0.012);
+        o.stop(t + 0.07);
+      } else if (kind === 'down') {
         noise(0.008, 1400, 0.16);
         thud(140, 60, 0.03, 0.2);
       } else if (kind === 'up') {

@@ -109,6 +109,62 @@
   }
   const dotCenter = (g, text, cx, y, pitch, color, opts) => dotText(g, text, cx - dotWidth(text, pitch) / 2, y, pitch, color, opts);
 
+  // ---- slanted 7-segment digits, with the unlit "8" showing behind them --------------------------
+  const SEG7 = { 0: 0x3f, 1: 0x06, 2: 0x5b, 3: 0x4f, 4: 0x66, 5: 0x6d, 6: 0x7d, 7: 0x07, 8: 0x7f, 9: 0x6f, '-': 0x40, ' ': 0 };
+  function seg7(g, x, y, w, h, bits) {
+    const t = w * 0.2;
+    const k = 0.11; // slant
+    const P = (px, py) => [x + px + (h - py) * k, y + py];
+    const poly = (pts) => {
+      pts.forEach((p, i) => {
+        const q = P(p[0], p[1]);
+        if (i) g.lineTo(q[0], q[1]);
+        else g.moveTo(q[0], q[1]);
+      });
+      g.closePath();
+    };
+    const gap = 0.7;
+    const hz = (cy) => poly([[gap + t * 0.5, cy], [gap + t, cy - t / 2], [w - gap - t, cy - t / 2], [w - gap - t * 0.5, cy], [w - gap - t, cy + t / 2], [gap + t, cy + t / 2]]);
+    const vt = (cx, y0, y1) => poly([[cx, y0 + gap], [cx + t / 2, y0 + gap + t / 2], [cx + t / 2, y1 - gap - t / 2], [cx, y1 - gap], [cx - t / 2, y1 - gap - t / 2], [cx - t / 2, y0 + gap + t / 2]]);
+    g.beginPath();
+    if (bits & 0x01) hz(t / 2);
+    if (bits & 0x02) vt(w - t / 2, t / 2, h / 2);
+    if (bits & 0x04) vt(w - t / 2, h / 2, h - t / 2);
+    if (bits & 0x08) hz(h - t / 2);
+    if (bits & 0x10) vt(t / 2, h / 2, h - t / 2);
+    if (bits & 0x20) vt(t / 2, t / 2, h / 2);
+    if (bits & 0x40) hz(h / 2);
+    g.fill();
+  }
+  // digits and ':' / '.' / '/' from the left edge x; returns nothing, the width is fixed per character
+  function segText(g, str, x, y, w, h, color, ghost) {
+    for (const ch of str) {
+      if (ch === ':' || ch === '.' || ch === '/' || (ch === ' ' && str.length === 5 && str.indexOf(ch) !== 0)) {
+        g.fillStyle = color;
+        if (ch === '/') {
+          g.beginPath();
+          g.moveTo(x + 1, y + h);
+          g.lineTo(x + w * 0.55, y);
+          g.lineTo(x + w * 0.55 + 3, y);
+          g.lineTo(x + 4, y + h);
+          g.fill();
+          x += w * 0.75;
+        } else {
+          if (ch === ' ') g.fillStyle = ghost;
+          if (ch !== '.') g.fillRect(x + 3.6, y + h * 0.27, 4, 4);
+          g.fillRect(x + 1.6, y + h * (ch === '.' ? 0.88 : 0.66), 4, 4);
+          x += w * 0.6;
+        }
+        continue;
+      }
+      g.fillStyle = ghost;
+      seg7(g, x, y, w, h, 0x7f);
+      g.fillStyle = color;
+      seg7(g, x, y, w, h, SEG7[ch] || 0);
+      x += w + 6;
+    }
+  }
+
   // A lit layer with its halo: draw into .g, then composite() puts the blurred copies under the crisp one.
   class Glow {
     constructor(view) {
@@ -119,6 +175,7 @@
       this.mips = [canvas(), canvas(), canvas()];
       this.base = canvas();
       this.bg = this.base.getContext('2d');
+      this.front = canvas(); // what sits in front of the phosphor: filament wires and the grid mesh
     }
 
     resize(w, h, s) {
@@ -128,6 +185,25 @@
       for (const c of [this.view, this.lit, this.base]) {
         c.width = Math.max(1, Math.round(w * s));
         c.height = Math.max(1, Math.round(h * s));
+      }
+      const f = this.front;
+      f.width = this.view.width;
+      f.height = this.view.height;
+      const fg = f.getContext('2d');
+      const tile = canvas();
+      const p = Math.max(3, Math.round(3.2 * s));
+      tile.width = tile.height = p;
+      const tg = tile.getContext('2d');
+      tg.fillStyle = 'rgba(0,0,0,0.3)';
+      tg.fillRect(0, 0, p, 1);
+      tg.fillRect(0, 0, 1, p);
+      fg.fillStyle = fg.createPattern(tile, 'repeat');
+      fg.fillRect(0, 0, f.width, f.height);
+      for (let y = 30; y < h - 10; y += 46) {
+        fg.fillStyle = 'rgba(0,0,0,0.22)';
+        fg.fillRect(0, (y + 1.3) * s, f.width, Math.max(1, s * 0.7));
+        fg.fillStyle = 'rgba(255,190,150,0.085)';
+        fg.fillRect(0, y * s, f.width, Math.max(1, s * 0.6));
       }
       this.mips.forEach((m, i) => {
         m.width = Math.max(1, Math.round((w * s) / (2 << i)));
@@ -167,6 +243,10 @@
       ctx.globalAlpha = gain;
       ctx.drawImage(this.lit, 0, 0);
       ctx.globalAlpha = 1;
+      // the grid only shows where there is glass behind it (not across the metal around the receiver window)
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.drawImage(this.front, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
     }
   }
 
@@ -347,11 +427,6 @@
       g.fillRect(cx - 42, 308, 84, 2.4);
       text(g, l[0], cx, 319, 9.5, '#cfc9ba');
     });
-    g.fillStyle = vgrad(g, 340, 347, [[0, '#fffdf4'], [0.5, '#e9e4d6'], [1, '#6b6456']]);
-    roundRect(g, 98, 340, 1108, 6, 3);
-    g.fill();
-    g.fillStyle = 'rgba(40,34,24,0.45)';
-    g.fillRect(26, 352, 1338, 1.4);
     // side column legends (the values under PEAK / LEVEL / ILLUM are live text elements)
     text(g, 'POWER', 1327, 72, 11.5, '#37322a', { engrave: true });
     text(g, 'RESET', 1327, 340, 11, '#37322a', { engrave: true });
@@ -418,6 +493,16 @@
     g.fillStyle = led;
     g.fill();
 
+    // the feature printing every component of the period carried
+    const print = (str, x, y, o) => text(g, str, x, y, 8.6, '#3c362b', Object.assign({ engrave: true, spacing: 0.9 }, o));
+    print('HI-FI STEREO GRAPHIC ANALYZER', 100, 348.5, { align: 'left' });
+    print('DIGITAL SIGNAL PROCESSOR   \u2022   FL DISPLAY SYSTEM', 695, 348.5);
+    print('32 BAND REAL TIME', 1206, 348.5, { align: 'right', italic: true });
+    print('1BIT D/A CONVERTER', 100, 720, { align: 'left' });
+    print('8 TIMES OVERSAMPLING DIGITAL FILTER', 360, 720);
+    print('SUPER BASS   \u2022   3D SURROUND', 638, 720, { align: 'left' });
+    print('SYNTHESIZER TIMER', 1198, 720, { align: 'right', italic: true });
+
     // knob dial: ticks and +/- around the GAIN knob
     const cx = 155;
     const cy = 500;
@@ -468,6 +553,9 @@
     const press = (b, fn) => b.addEventListener('click', (e) => {
       fn();
       if (e.detail > 0) b.blur();
+    });
+    unit.addEventListener('click', (e) => {
+      if (e.target.closest('.dk-key, .dk-pat, .dk-legend, .dk-power, .dk-timer')) api.beep();
     });
     const save = () => api.save();
     const say = (t) => api.flash(t);
@@ -629,9 +717,9 @@
     const nightKey = key('dark', [1108.5, 655, 91, 48], 'NIGHT', 'dim', '夜間の減光 (D)');
     key('green func', [1246, 655, 97, 48], 'FUNC', 'settings', '設定 (,)');
     const timerKey = el('button', 'dk-timer', [770, 558, 235, 44]);
-    timerKey.title = 'クリックで経過時間をリセット';
-    timerKey.setAttribute('aria-label', 'Reset timer');
-    press(timerKey, () => api.resetTimer());
+    timerKey.title = 'クリック: 時計 → タイマー(0から) → 時計';
+    timerKey.setAttribute('aria-label', 'Clock / timer');
+    press(timerKey, () => api.toggleTimer());
 
     // ---- settings owned by the deck ----
     function setPattern(p) {
@@ -725,6 +813,8 @@
     // ---- analyzer ----
     let baseKey = '';
     let history = [];
+    const STEP_MS = 46; // the analyzer is refreshed ~22 times a second, in visible steps
+    const held = { bars: new Float32Array(BANDS), peaks: new Float32Array(BANDS), at: -1e9 };
     let discAngle = 0;
     const needle = [0, 0];
     const needleV = [0, 0];
@@ -912,7 +1002,7 @@
       if (L) {
         for (let c = 0; c < BANDS; c++) {
           for (let r = 0; r < L.rows; r++) {
-            g.fillStyle = rgba(colorAt(col, c / (BANDS - 1), r / (L.rows - 1)), lit ? 0.115 : 0.05);
+            g.fillStyle = rgba(mix(colorAt(col, c / (BANDS - 1), r / (L.rows - 1)), [150, 165, 160], 0.45), lit ? 0.135 : 0.07);
             quad(g, L.cell(c, r));
           }
         }
@@ -936,8 +1026,13 @@
         return;
       }
       const col = colorId();
-      const model = f.model;
-      const n = Math.min(BANDS, model.bars.length);
+      if (f.now - held.at >= STEP_MS || f.opening) {
+        held.at = f.now;
+        held.bars.set(f.model.bars.subarray(0, BANDS));
+        held.peaks.set(f.model.peaks.subarray(0, BANDS));
+      }
+      const model = held;
+      const n = BANDS;
       const L = LAYOUTS[state.pattern];
       const pattern = state.pattern;
       const logoPhase = f.opening && f.openT >= VFD.OPENING.lineStart && f.openT < VFD.OPENING.flashAt;
@@ -1093,21 +1188,64 @@
           g.fillRect(segX(ch, i) + 2, 443, 19, 7);
         }
       }
-      // date / weekday / timer: shown even in standby, like a clock
+      // fixed indicators: always there on the glass, lit when they mean something
+      const ICE = f.lit ? '#bff7ee' : 'rgba(160,215,210,0.55)';
+      const AMBER = f.lit ? '#ffbe6e' : 'rgba(225,170,110,0.55)';
+      const marks = [
+        ['PLAY', f.playing, ICE], ['STEREO', f.source === 'DEMO' || f.source === 'FILE' || f.source === 'SYS' || f.source === 'TAB', ICE],
+        ['REPEAT', f.source === 'FILE', ICE], ['A.G.C', f.power && f.agc, ICE], ['SURROUND', f.power && f.dsp, AMBER],
+        ['PEAK HOLD', f.power && state.peak, ICE], ['SLEEP', f.power && f.sleep, AMBER], ['NIGHT', f.power && f.dim, AMBER],
+      ];
+      let mx = 358;
+      g.font = '800 10px ' + FONT_UI;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      for (const m of marks) {
+        g.fillStyle = f.allOn || m[1] ? m[2] : 'rgba(130,165,165,0.17)';
+        g.fillText(m[0], mx, 556);
+        mx += g.measureText(m[0]).width + 27;
+      }
+      // the disc icon turns while something is playing
+      const turn = f.playing ? f.now / 260 : 0;
+      for (let k = 0; k < 8; k++) {
+        const a0 = turn + (k * Math.PI) / 4;
+        g.strokeStyle = f.playing && k % 4 < 2 ? ICE : f.playing ? 'rgba(130,215,210,0.45)' : 'rgba(130,165,165,0.17)';
+        g.lineWidth = 4.5;
+        g.beginPath();
+        g.arc(322, 556, 7.5, a0, a0 + 0.6);
+        g.stroke();
+      }
+      // date: month/day, then the seven weekdays with today lit - shown even in standby, like a clock
       const d = f.date;
-      const ghost = { ghost: 'rgba(120,190,255,0.09)' };
-      const ice = f.lit ? '#cdeeff' : 'rgba(160,200,230,0.6)';
-      dotText(g, d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()), 321, 565, 4, ice, ghost);
-      dotCenter(g, ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][d.getDay()], 668, 565, 4, f.lit ? '#ffc58a' : 'rgba(220,170,120,0.6)', { ghost: 'rgba(255,180,110,0.09)' });
-      dotText(g, f.time, 1000 - dotWidth(f.time, 4), 565, 4, ice, ghost);
+      const ghost = 'rgba(130,200,195,0.085)';
+      segText(g, String(d.getMonth() + 1).padStart(2, ' ') + '/' + pad2(d.getDate()), 300, 569, 17, 29, ICE, ghost);
+      g.font = '800 11px ' + FONT_UI;
+      ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].forEach((w, k) => {
+        const on = f.allOn || d.getDay() === k;
+        g.fillStyle = on ? (k === 0 ? '#ff7a66' : AMBER) : 'rgba(130,165,165,0.17)';
+        g.fillText(w, 458 + k * 37, 584);
+        if (on) g.fillRect(458 + k * 37, 593, g.measureText(w).width, 2);
+      });
+      // clock (AM / PM), or the elapsed time of the timer / track
+      g.font = '800 10px ' + FONT_UI;
+      const tags = [['CLOCK', f.timeKind === 'clock'], ['TIMER', f.timeKind === 'timer'], ['TRACK', f.timeKind === 'track']];
+      tags.forEach((t, k) => {
+        g.fillStyle = f.allOn || t[1] ? ICE : 'rgba(130,165,165,0.17)';
+        g.fillText(t[0], 746, 570 + k * 12);
+      });
+      [['AM', f.ampm === 'AM'], ['PM', f.ampm === 'PM']].forEach((t, k) => {
+        g.fillStyle = f.allOn || t[1] ? AMBER : 'rgba(225,170,110,0.15)';
+        g.fillText(t[0], 798, 576 + k * 15);
+      });
+      const clock = f.allOn ? '88:88:88' : f.time;
+      segText(g, clock, clock.length > 5 ? 826 : 856, 569, clock.length > 5 ? 17 : 22, clock.length > 5 ? 29 : 31, ICE, ghost);
       // master level ruler
       const ruler = f.power ? clamp01((f.vu[0] + f.vu[1]) / 24) : 0;
       const head = Math.round(ruler * 110);
       for (let i = 0; i < 111; i++) {
         const near = head - i;
         g.fillStyle = f.lit && i <= head ? 'rgba(110,215,205,' + (near < 8 ? 1 - near * 0.08 : 0.42) + ')' : 'rgba(80,150,160,0.2)';
-        g.fillRect(282 + i * 7, 604, 4, near === 0 && f.power ? 9 : 3);
-        if (i % 12 === 0) g.fillRect(282 + i * 7, 610, 2, 3);
+        g.fillRect(282 + i * 7, 607, 4, near === 0 && f.power ? 9 : 3);
       }
       sub.composite(Math.max(0.55, f.gain));
     }
@@ -1118,7 +1256,7 @@
     title.height = 78;
     let titleKey = '';
     function drawTitle(f) {
-      const t = f.title || '';
+      const t = f.title || (f.power ? (f.opening ? '** WELCOME TO DIGITAL SOUND **' : 'HI-FI STEREO SYSTEM') : '');
       if (t !== scroll.text) scroll = { text: t, start: f.now };
       // plain English is set in the crisp 5x7 face; anything else (Japanese titles) uses the 16-row bitmaps
       const upper = t.toUpperCase().slice(0, 100);

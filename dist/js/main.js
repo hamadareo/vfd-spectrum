@@ -108,6 +108,7 @@
     skin: 'classic', // 'classic' (VFD-5000) or 'deck' (VFD-7000, js/deck.js)
     classicBands: 15, // the classic design's band count, kept while the 32-band deck is shown
     timerStart: 0,
+    timerShown: false, // VFD-7000: the right-hand digits show the timer instead of the clock
     themeIdx: 0,
     speedIdx: 0,
     dim: false,
@@ -156,10 +157,13 @@
     setKnob: (kind, v) => (kind === 'vol' ? knobs.vol : knobs.sens).set(v),
     openFiles: () => openFiles(),
     bindHold: (el, dir) => queueMicrotask(() => bindHold(el, dir)),
-    resetTimer: () => {
+    toggleTimer: () => {
+      if (!state.power) return;
+      state.timerShown = !state.timerShown;
       state.timerStart = performance.now();
-      flash('TIMER 00');
+      flash(state.timerShown ? 'TIMER' : 'CLOCK');
     },
+    beep: () => queueMicrotask(() => engine.click('beep')),
   });
 
   // ---- persistence: the unit remembers its settings, like a real head unit -------------------
@@ -2223,13 +2227,24 @@
     if (!state.power || !state.source) return '';
     return state.source === 'tab' ? (NATIVE ? 'SYS' : 'TAB') : state.source.toUpperCase();
   }
+  // right-hand digits: the track time when there is a track, else the clock (12 h, AM / PM) or the timer
   function deckTime(now) {
     let t = -1;
+    let kind = 'track';
     if (state.power && state.source === 'file') t = engine.getTime();
     else if (state.power && isLive()) t = musicTime(now);
-    if (t < 0) t = state.power ? (now - state.timerStart) / 1000 : 0;
+    if (t < 0 && state.power && state.timerShown) {
+      t = (now - state.timerStart) / 1000;
+      kind = 'timer';
+    }
+    if (t < 0) {
+      const d = new Date();
+      const h = d.getHours() % 12 || 12;
+      const colon = d.getSeconds() % 2 ? ' ' : ':';
+      return { timeKind: 'clock', ampm: d.getHours() < 12 ? 'AM' : 'PM', time: String(h).padStart(2, ' ') + colon + pad2(d.getMinutes()) };
+    }
     t = Math.max(0, Math.floor(t));
-    return pad2(Math.floor(t / 3600) % 100) + ':' + pad2(Math.floor(t / 60) % 60) + ':' + pad2(t % 60);
+    return { timeKind: kind, ampm: '', time: pad2(Math.floor(t / 60) % 100) + ':' + pad2(t % 60) };
   }
   function renderDeck(now, dt, activity, booting, openT) {
     const source = deckSource();
@@ -2238,7 +2253,7 @@
     else if (booting) center = openT >= OPENING.flashAt ? 'HELLO' : '';
     else if (now < state.flashUntil) center = state.flashText;
     else if (state.silentSince && now - state.silentSince > 4000) center = Math.floor(now / 600) % 2 ? 'NO SIGNAL' : '';
-    deck.render({
+    deck.render(Object.assign(deckTime(now), {
       now, dt, activity, model, meter,
       power: state.power,
       lit: state.power || now < state.byeUntil,
@@ -2252,9 +2267,11 @@
       playing: state.power && isPlaying(),
       dim: state.dim,
       disc: state.power && state.source === 'file',
-      time: deckTime(now),
       date: new Date(),
-    });
+      agc: engine.agc,
+      dsp: engine.dsp !== 0,
+      sleep: state.sleepAt > 0,
+    }));
   }
 
   // ---- init ----------------------------------------------------------------
