@@ -215,6 +215,13 @@
             get: (s) => s.mode,
           },
           {
+            title: '質感（VFD-7000）',
+            only: (s) => s.skin === 'deck',
+            desc: '「当時もの」は 14 バンドの単色表示管で、使い込まれた傷や反射があります。「新品」は 32 バンドのくっきりした表示です。',
+            control: () => choiceControl([{ value: 'vintage', label: '当時もの' }, { value: 'new', label: '新品' }], (v) => api.setDeckFinish(v), 2),
+            get: (s) => s.deckFinish,
+          },
+          {
             title: '表示パターン（VFD-7000）',
             only: (s) => s.skin === 'deck',
             desc: '画面や左の一覧をクリックしても切り替わります。色と照明は本体のキーで選びます。',
@@ -284,7 +291,7 @@
           },
           {
             title: 'デザイン',
-            desc: '本体の見た目を切り替えます。VFD-7000 はシルバーの 2 段コンポ風で、32 バンド・10 種類の表示パターンがあります。',
+            desc: '本体の見た目を切り替えます。VFD-7000 はシルバーの 2 段コンポ風で、10 種類の表示パターンがあります。',
             control: () => choiceControl([{ value: 'classic', label: 'VFD-5000' }, { value: 'deck', label: 'VFD-7000' }], (v) => api.setSkin(v), 2),
             get: (s) => s.skin,
           },

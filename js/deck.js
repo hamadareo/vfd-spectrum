@@ -9,7 +9,9 @@
   const W = 1390;
   const H = 744;
   const TOP_H = 366; // the upper deck alone (the "display only" view)
-  const BANDS = 32;
+  const BANDS_NEW = 32;
+  const BANDS_VINTAGE = 14; // the analyzers of the day had a dozen or so fat bars
+  const MAX_BANDS = 32;
   const FONT_UI = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 
   // glass of the analyzer, in design units
@@ -73,6 +75,7 @@
   }
   // colour of a cell at frequency position x (0..1) and height y (0..1)
   function colorAt(id, x, y) {
+    if (id === 'FL') return y > 0.83 ? [255, 104, 66] : [96, 246, 214];
     if (id === 'MULTI') return multi(x);
     if (id === 'TRAFFIC') return y > 0.8 ? [255, 70, 50] : y > 0.58 ? [255, 205, 60] : [90, 255, 120];
     return SOLID[id] || SOLID.BLUE;
@@ -165,6 +168,73 @@
     }
   }
 
+  // The glass of a set that has been in use for thirty years: a honeycomb grid, sagging filament wires, grain,
+  // dust, fine scratches and the room reflected in the acrylic window.
+  function paintOldGlass(c, w, h, s, logicalH) {
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    const rnd = noise(4242);
+    const r = Math.max(2.2, 2.7 * s);
+    const hw = r * Math.sqrt(3);
+    g.strokeStyle = 'rgba(0,0,0,0.3)';
+    g.lineWidth = Math.max(0.7, 0.5 * s);
+    g.beginPath();
+    for (let row = 0, y = 0; y < h + r; row++, y += r * 1.5) {
+      for (let x = row % 2 ? hw / 2 : 0; x < w + hw; x += hw) {
+        for (let k = 0; k < 4; k++) {
+          const a = Math.PI / 6 + (k * Math.PI) / 3;
+          if (k) g.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+          else g.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
+        }
+      }
+    }
+    g.stroke();
+    for (let y = 22; y < logicalH - 8; y += 37) {
+      for (const [dy, col, lw] of [[1.6, 'rgba(0,0,0,0.3)', 1], [0, 'rgba(255,170,130,0.2)', 0.75]]) {
+        g.strokeStyle = col;
+        g.lineWidth = Math.max(0.7, lw * s);
+        g.beginPath();
+        g.moveTo(0, (y + dy) * s);
+        g.quadraticCurveTo(w / 2, (y + dy + 2.2) * s, w, (y + dy) * s);
+        g.stroke();
+      }
+    }
+    const specks = Math.round((w * h) / 90);
+    for (let i = 0; i < specks; i++) {
+      g.fillStyle = rnd() > 0.5 ? 'rgba(200,230,220,' + rnd() * 0.085 + ')' : 'rgba(0,0,0,' + rnd() * 0.2 + ')';
+      g.fillRect(rnd() * w, rnd() * h, s * 1.1, s * 1.1);
+    }
+    for (let i = 0; i < 46; i++) {
+      g.fillStyle = 'rgba(225,230,220,' + (0.12 + rnd() * 0.22) + ')';
+      g.beginPath();
+      g.arc(rnd() * w, rnd() * h, s * (0.4 + rnd() * 0.8), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.lineWidth = Math.max(0.5, 0.45 * s);
+    for (let i = 0; i < 16; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      g.strokeStyle = 'rgba(230,235,230,' + (0.05 + rnd() * 0.1) + ')';
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + (rnd() - 0.3) * 90 * s, y + (rnd() - 0.5) * 24 * s);
+      g.stroke();
+    }
+    const sheen = g.createLinearGradient(0, 0, w * 0.55, h * 1.5);
+    sheen.addColorStop(0, 'rgba(210,225,235,0.09)');
+    sheen.addColorStop(0.3, 'rgba(210,225,235,0.025)');
+    sheen.addColorStop(0.31, 'rgba(210,225,235,0.085)');
+    sheen.addColorStop(0.46, 'rgba(210,225,235,0)');
+    g.fillStyle = sheen;
+    g.fillRect(0, 0, w, h);
+    const vig = g.createRadialGradient(w / 2, h / 2, h * 0.4, w / 2, h / 2, w * 0.62);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+    g.fillStyle = vig;
+    g.fillRect(0, 0, w, h);
+  }
+
   // A lit layer with its halo: draw into .g, then composite() puts the blurred copies under the crisp one.
   class Glow {
     constructor(view) {
@@ -176,6 +246,8 @@
       this.base = canvas();
       this.bg = this.base.getContext('2d');
       this.front = canvas(); // what sits in front of the phosphor: filament wires and the grid mesh
+      this.old = canvas(); // ... and the same for the aged finish
+      this.aged = false;
     }
 
     resize(w, h, s) {
@@ -205,6 +277,7 @@
         fg.fillStyle = 'rgba(255,190,150,0.085)';
         fg.fillRect(0, y * s, f.width, Math.max(1, s * 0.6));
       }
+      paintOldGlass(this.old, this.view.width, this.view.height, s, h);
       this.mips.forEach((m, i) => {
         m.width = Math.max(1, Math.round((w * s) / (2 << i)));
         m.height = Math.max(1, Math.round((h * s) / (2 << i)));
@@ -214,9 +287,26 @@
     begin() {
       const g = this.g;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, this.lit.width, this.lit.height);
+      if (this.aged && !this.small) {
+        // phosphor afterglow: the last frame fades out instead of vanishing
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = 'rgba(0,0,0,0.66)';
+        g.fillRect(0, 0, this.lit.width, this.lit.height);
+        g.globalCompositeOperation = 'source-over';
+      } else g.clearRect(0, 0, this.lit.width, this.lit.height);
       g.setTransform(this.s, 0, 0, this.s, 0, 0);
       return g;
+    }
+
+    printLayer() {
+      if (!this.ink) this.ink = canvas();
+      if (this.ink.width !== this.view.width || this.ink.height !== this.view.height) {
+        this.ink.width = this.view.width;
+        this.ink.height = this.view.height;
+      }
+      this.print = this.ink.getContext('2d');
+      this.print.setTransform(1, 0, 0, 1, 0, 0);
+      this.print.clearRect(0, 0, this.ink.width, this.ink.height);
     }
 
     composite(gain) {
@@ -234,18 +324,28 @@
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(this.base, 0, 0);
       ctx.globalCompositeOperation = 'lighter';
-      const weights = [0.28, 0.4, 0.5];
+      const weights = this.aged && !this.small ? [0.46, 0.62, 0.8] : [0.28, 0.4, 0.5];
       for (let i = 0; i < 3; i++) {
         ctx.globalAlpha = weights[i] * gain;
         ctx.drawImage(this.mips[i], 0, 0, width, height);
       }
       ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = gain;
+      ctx.globalAlpha = this.aged && !this.small ? gain * 0.86 : gain;
       ctx.drawImage(this.lit, 0, 0);
+      if (this.aged && !this.small) {
+        // the face of an old tube is never razor sharp
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = gain * 0.16;
+        const o = Math.max(1, this.s * 1.3);
+        ctx.drawImage(this.lit, o, 0);
+        ctx.drawImage(this.lit, -o, 0);
+        ctx.drawImage(this.lit, 0, o);
+      }
       ctx.globalAlpha = 1;
       // the grid only shows where there is glass behind it (not across the metal around the receiver window)
       ctx.globalCompositeOperation = 'source-atop';
-      ctx.drawImage(this.front, 0, 0);
+      ctx.drawImage(this.aged ? this.old : this.front, 0, 0);
+      if (this.ink) ctx.drawImage(this.ink, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
     }
   }
@@ -403,7 +503,7 @@
     line(510, 605, 44);
     line(905, 990, 44);
     text(g, 'DIGITAL SPECTRUM ANALYZER', 1097, 38, 12.5, '#e8e2d2');
-    text(g, 'SA-7000   /   32 BAND', 1097, 54, 12.5, '#e6c583', { italic: true });
+    text(g, 'SA-7000   /   ' + info.bands + ' BAND', 1097, 54, 12.5, '#e6c583', { italic: true });
     // gloss across the corner of the window
     g.save();
     chamfer(g, 38, 22, 1236, 310, 38, 38, 11);
@@ -497,7 +597,7 @@
     const print = (str, x, y, o) => text(g, str, x, y, 8.6, '#3c362b', Object.assign({ engrave: true, spacing: 0.9 }, o));
     print('HI-FI STEREO GRAPHIC ANALYZER', 100, 348.5, { align: 'left' });
     print('DIGITAL SIGNAL PROCESSOR   \u2022   FL DISPLAY SYSTEM', 695, 348.5);
-    print('32 BAND REAL TIME', 1206, 348.5, { align: 'right', italic: true });
+    print(info.bands + ' BAND REAL TIME', 1206, 348.5, { align: 'right', italic: true });
     print('1BIT D/A CONVERTER', 100, 720, { align: 'left' });
     print('8 TIMES OVERSAMPLING DIGITAL FILTER', 360, 720);
     print('SUPER BASS   \u2022   3D SURROUND', 638, 720, { align: 'left' });
@@ -519,9 +619,47 @@
     text(g, '+', 243, 576, 18, '#e4ddca');
   }
 
+  // thirty years of use on the metal: a warm cast, grime in the corners, hairline scratches and dust
+  function paintWear(g) {
+    const rnd = noise(31337);
+    g.save();
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = '#e6d9bc';
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * W;
+      const y = rnd() > 0.5 ? (rnd() > 0.5 ? 6 : 355) : rnd() > 0.5 ? 382 : 736;
+      const r = 14 + rnd() * 60;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(120,100,70,' + (0.12 + rnd() * 0.22) + ')');
+      gr.addColorStop(1, 'rgba(120,100,70,0)');
+      g.fillStyle = gr;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = rnd() > 0.55 ? 'rgba(255,250,235,' + rnd() * 0.14 + ')' : 'rgba(20,14,6,' + rnd() * 0.2 + ')';
+      g.fillRect(rnd() * W, rnd() * H, 1.3, 1.3);
+    }
+    g.lineWidth = 0.7;
+    for (let i = 0; i < 150; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      g.strokeStyle = rnd() > 0.45 ? 'rgba(255,252,240,' + (0.12 + rnd() * 0.3) + ')' : 'rgba(30,22,10,' + (0.12 + rnd() * 0.25) + ')';
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + (rnd() - 0.5) * 70, y + (rnd() - 0.5) * 16);
+      g.stroke();
+    }
+    g.restore();
+  }
+
   // ---- the deck --------------------------------------------------------------------------------------
   VFD.createDeck = function (host, api) {
-    const state = { pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) };
+    const state = { finish: 'vintage', pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) };
+
+    const vintage = () => state.finish !== 'new';
+    const bandCount = () => (vintage() ? BANDS_VINTAGE : BANDS_NEW);
 
     host.innerHTML = '';
     const unit = document.createElement('div');
@@ -532,8 +670,30 @@
     const receiver = canvas('dk-receiver', unit);
     Object.assign(analyzer.style, { left: G.x + 'px', top: G.y + 'px', width: G.w + 'px', height: G.h + 'px' });
     Object.assign(receiver.style, { left: R.x + 'px', top: R.y + 'px', width: R.w + 'px', height: R.h + 'px' });
+    const film = canvas('dk-film', unit);
+    film.width = W;
+    film.height = H;
+    (function paintFilm(g) {
+      const lamp = g.createRadialGradient(W * 0.2, -120, 40, W * 0.2, -120, W * 0.85);
+      lamp.addColorStop(0, 'rgba(255,226,170,0.17)');
+      lamp.addColorStop(0.5, 'rgba(255,220,160,0.04)');
+      lamp.addColorStop(1, 'rgba(255,220,160,0)');
+      g.fillStyle = lamp;
+      g.fillRect(0, 0, W, H);
+      const shade = g.createLinearGradient(0, 0, W, H);
+      shade.addColorStop(0.35, 'rgba(0,0,0,0)');
+      shade.addColorStop(1, 'rgba(8,5,2,0.42)');
+      g.fillStyle = shade;
+      g.fillRect(0, 0, W, H);
+      const rnd = noise(2024);
+      for (let i = 0; i < 26000; i++) {
+        g.fillStyle = rnd() > 0.5 ? 'rgba(255,245,225,' + rnd() * 0.075 + ')' : 'rgba(0,0,0,' + rnd() * 0.13 + ')';
+        g.fillRect(rnd() * W, rnd() * H, 1.6, 1.6);
+      }
+    })(film.getContext('2d'));
     const main = new Glow(analyzer);
     const sub = new Glow(receiver);
+    sub.small = true;
 
     const el = (tag, cls, rect, parent) => {
       const e = document.createElement(tag);
@@ -757,7 +917,7 @@
       say('LEVEL ' + LEVELS[state.level].id);
       save();
     });
-    const colorId = () => state.color || PATTERN_COLOR[state.pattern];
+    const colorId = () => state.color || (vintage() ? 'FL' : PATTERN_COLOR[state.pattern]);
     function applyIllum() {
       unit.style.setProperty('--il', ILLUMS[state.illum].rgb.join(','));
     }
@@ -814,7 +974,7 @@
     let baseKey = '';
     let history = [];
     const STEP_MS = 46; // the analyzer is refreshed ~22 times a second, in visible steps
-    const held = { bars: new Float32Array(BANDS), peaks: new Float32Array(BANDS), at: -1e9 };
+    const held = { bars: new Float32Array(MAX_BANDS), peaks: new Float32Array(MAX_BANDS), at: -1e9 };
     let discAngle = 0;
     const needle = [0, 0];
     const needleV = [0, 0];
@@ -831,21 +991,28 @@
     const BASE = 167; // bottom of the bars, glass coordinates
     const TOPY = 11;
 
+    let N = BANDS_VINTAGE;
+    // x geometry is given for 32 bands; fewer bands share the same span with fatter cells
+    const spread = () => 32 / N;
     function barLayout(left, pitch, width, rows) {
       const rp = (BASE - TOPY) / rows;
-      return { rows, cell: (c, r) => box(left + c * pitch, BASE - (r + 1) * rp + rp * 0.3, width, rp * 0.68) };
+      return { rows, cell: (c, r) => box(left + c * pitch * spread(), BASE - (r + 1) * rp + rp * 0.3, width * spread() * (N < 20 ? 0.94 : 1), rp * 0.68) };
     }
-    const LAYOUTS = {
-      BLUE: barLayout(74, 30.1, 25, 16),
-      FALL: barLayout(42, 32.1, 26, 16),
-      ECHO: barLayout(58, 31, 24, 18),
+    function buildLayouts(n) {
+      N = n;
+      const k = spread();
+      const vt = n < 20;
+      return {
+      BLUE: barLayout(74, 30.1, 25, vt ? 14 : 16),
+      FALL: barLayout(vt ? 74 : 42, vt ? 30.1 : 32.1, 26, vt ? 14 : 16),
+      ECHO: barLayout(vt ? 74 : 58, vt ? 30.1 : 31, 24, vt ? 14 : 18),
       ICE: (() => {
         const rp = 4.9;
-        return { rows: 26, cell: (c, r) => box(62 + c * 30.8, 134 - (r + 1) * rp, 21, 3.3) };
+        return { rows: 26, cell: (c, r) => box(62 + c * 30.8 * k, 134 - (r + 1) * rp, 21 * k, 3.3) };
       })(),
       DIGI: (() => {
         const rp = (BASE - TOPY) / 22;
-        return { rows: 22, cell: (c, r) => box(58 + c * 31.1, BASE - (r + 1) * rp, 24, rp * 0.62) };
+        return { rows: 22, cell: (c, r) => box(58 + c * 31.1 * k, BASE - (r + 1) * rp, 24 * k, rp * 0.62) };
       })(),
       TRI: (() => {
         const rows = 12;
@@ -853,10 +1020,11 @@
         return {
           rows,
           cell: (c, r) => {
-            const x = 58 + c * 31;
+            const x = 58 + c * 31 * k;
             const y = BASE - (r + 1) * rp + 1;
             const h = rp - 2;
-            return (c + r) % 2 ? [x, y, x + 30, y, x + 15, y + h] : [x + 15, y, x + 30, y + h, x, y + h];
+            const w = 30 * k;
+            return (c + r) % 2 ? [x, y, x + w, y, x + w / 2, y + h] : [x + w / 2, y, x + w, y + h, x, y + h];
           },
         };
       })(),
@@ -871,8 +1039,8 @@
           cell: (c, r) => {
             const y0 = yAt((r + 0.72) / rows);
             const y1 = yAt(r / rows);
-            const x0 = (c - BANDS / 2) * 30 + 2.5;
-            const x1 = x0 + 24;
+            const x0 = (c - n / 2) * 30 * k + 2.5;
+            const x1 = x0 + 24 * k;
             return [cx + x0 * sx(y0), y0, cx + x1 * sx(y0), y0, cx + x1 * sx(y1), y1, cx + x0 * sx(y1), y1];
           },
         };
@@ -885,8 +1053,8 @@
         return {
           rows,
           cell: (c, r) => {
-            const a0 = Math.PI * (0.015 + (c * 0.97) / BANDS);
-            const a1 = a0 + (Math.PI * 0.97 * 0.8) / BANDS;
+            const a0 = Math.PI * (0.015 + (c * 0.97) / n);
+            const a1 = a0 + (Math.PI * 0.97 * 0.8) / n;
             const r0 = 44 + r * 11;
             const r1 = r0 + 7.6;
             return [].concat(at(a0, r0), at(a0, r1), at(a1, r1), at(a1, r0));
@@ -900,8 +1068,8 @@
         return {
           rows,
           cell: (c, r) => {
-            const a0 = (c / BANDS) * Math.PI * 2 - Math.PI / 2 + discAngle;
-            const a1 = a0 + ((Math.PI * 2) / BANDS) * 0.72;
+            const a0 = (c / n) * Math.PI * 2 - Math.PI / 2 + discAngle;
+            const a1 = a0 + ((Math.PI * 2) / n) * 0.72;
             const r0 = 27 + r * 6.8;
             const r1 = r0 + 4.8;
             return [cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0, cx + Math.cos(a0) * r1, cy + Math.sin(a0) * r1,
@@ -909,7 +1077,14 @@
           },
         };
       })(),
-    };
+          };
+    }
+    let LAYOUTS = buildLayouts(N);
+    // a fixed unevenness per cell: no two segments of an old tube are equally bright
+    const wear = [];
+    const wr = noise(99);
+    for (let i = 0; i < MAX_BANDS * 32; i++) wear.push(0.66 + wr() * 0.34);
+    const worn = (c, r) => (vintage() ? wear[c * 32 + r] * (1 - 0.14 * Math.abs(c / (N - 1) - 0.45)) : 1);
 
     // the quarter-circle LOW / HIGH meters of the DEPTH pattern
     function fan(g, mirror, level, color, ghost) {
@@ -984,7 +1159,7 @@
 
     // The fixed part of the glass: tinted background, unlit cells and frequency marks (rebuilt when it changes).
     function paintBase(lit) {
-      const k = state.pattern + '|' + colorId() + '|' + lit;
+      const k = state.pattern + '|' + colorId() + '|' + lit + '|' + state.finish;
       if (k === baseKey && state.pattern !== 'DISC') return;
       baseKey = k;
       const g = main.bg;
@@ -1000,9 +1175,10 @@
       }
       const L = LAYOUTS[state.pattern];
       if (L) {
-        for (let c = 0; c < BANDS; c++) {
+        for (let c = 0; c < N; c++) {
           for (let r = 0; r < L.rows; r++) {
-            g.fillStyle = rgba(mix(colorAt(col, c / (BANDS - 1), r / (L.rows - 1)), [150, 165, 160], 0.45), lit ? 0.135 : 0.07);
+            const a = vintage() ? (lit ? 0.2 : 0.11) * worn(c, r) : lit ? 0.135 : 0.07;
+            g.fillStyle = rgba(mix(colorAt(col, c / (N - 1), r / (L.rows - 1)), [150, 165, 160], 0.45), a);
             quad(g, L.cell(c, r));
           }
         }
@@ -1019,6 +1195,8 @@
     function drawAnalyzer(f) {
       const lit = f.lit;
       if (state.pattern === 'DISC' && f.power) discAngle += f.dt * (0.35 + f.activity * 1.8);
+      main.aged = vintage();
+      main.printLayer();
       paintBase(lit);
       const g = main.begin();
       if (!lit) {
@@ -1028,11 +1206,11 @@
       const col = colorId();
       if (f.now - held.at >= STEP_MS || f.opening) {
         held.at = f.now;
-        held.bars.set(f.model.bars.subarray(0, BANDS));
-        held.peaks.set(f.model.peaks.subarray(0, BANDS));
+        held.bars.set(f.model.bars.subarray(0, N));
+        held.peaks.set(f.model.peaks.subarray(0, N));
       }
       const model = held;
-      const n = BANDS;
+      const n = N;
       const L = LAYOUTS[state.pattern];
       const pattern = state.pattern;
       const logoPhase = f.opening && f.openT >= VFD.OPENING.lineStart && f.openT < VFD.OPENING.flashAt;
@@ -1063,7 +1241,7 @@
       } else if (L) {
         const rows = L.rows;
         for (let c = 0; c < n; c++) {
-          const x = c / (BANDS - 1);
+          const x = c / (n - 1);
           const level = clamp01(model.bars[c]);
           const lv = Math.round(level * rows);
           const pk = Math.min(rows - 1, Math.round(clamp01(model.peaks[c]) * rows) - 1);
@@ -1072,12 +1250,12 @@
           const at = (r) => L.cell(c, pattern === 'FALL' ? rows - 1 - r : r);
           for (let r = 0; r < lv; r++) {
             const tip = r === lv - 1;
-            g.fillStyle = rgba(tip ? mix(color(r), [255, 255, 255], 0.3) : color(r), pattern === 'BLUE' && !tip ? 0.86 : 1);
+            g.fillStyle = rgba(tip && !vintage() ? mix(color(r), [255, 255, 255], 0.3) : color(r), (pattern === 'BLUE' && !tip ? 0.86 : 1) * worn(c, pattern === 'FALL' ? rows - 1 - r : r));
             quad(g, at(r));
           }
           if (showPeak && pk >= 0 && pk >= lv) {
             const drop = pattern === 'FALL' ? Math.min(rows - 1, pk + 2) : pk;
-            g.fillStyle = rgba(mix(color(drop), [255, 255, 255], 0.38), 1);
+            g.fillStyle = rgba(vintage() ? color(drop) : mix(color(drop), [255, 255, 255], 0.38), 1);
             quad(g, at(drop));
           }
           if (pattern === 'ECHO') {
@@ -1095,7 +1273,7 @@
             const mirror = Math.round(level * 8);
             for (let r = 0; r < mirror; r++) {
               g.fillStyle = rgba(color(0), 0.3 * (1 - r / 9));
-              g.fillRect(62 + c * 30.8, 138 + r * 4.2, 21, 2.6);
+              g.fillRect(62 + c * 30.8 * spread(), 138 + r * 4.2, 21 * spread(), 2.6);
             }
           }
         }
@@ -1103,9 +1281,9 @@
           // side wings: bass next to the disc, treble toward the edges
           for (let c = 0; c < n; c++) {
             const h = 3 + clamp01(model.bars[c]) * 120;
-            g.fillStyle = rgba(colorAt(col, c / (BANDS - 1), 0), 0.95);
+            g.fillStyle = rgba(colorAt(col, c / (n - 1), 0), 0.95);
             for (const dir of [-1, 1]) {
-              const x = G.w / 2 + dir * (102 + c * 14) - 4;
+              const x = G.w / 2 + dir * (102 + c * 14 * spread()) - 4;
               for (let y = 0; y < h; y += 7) g.fillRect(x, 90 - y / 2 - 2.5, 8, 4.5);
               for (let y = 7; y < h; y += 7) g.fillRect(x, 90 + y / 2 - 2.5, 8, 4.5);
             }
@@ -1118,21 +1296,56 @@
         if (pattern === 'DEPTH') {
           let lo = 0;
           let hi = 0;
-          for (let i = 0; i < 9; i++) {
+          const third = Math.max(3, Math.round(n * 0.28));
+          for (let i = 0; i < third; i++) {
             lo += model.bars[i];
             hi += model.bars[n - 1 - i];
           }
-          fan(g, false, (lo / 9) * 1.25, colorAt(col, 0, 0), false);
-          fan(g, true, (hi / 9) * 1.35, colorAt(col, 1, 0), false);
+          fan(g, false, (lo / third) * 1.25, colorAt(col, 0, 0), false);
+          fan(g, true, (hi / third) * 1.35, colorAt(col, 1, 0), false);
           dotText(g, 'LOW', 30, 137, 2.6, rgba(colorAt(col, 0, 0), 0.95));
           dotText(g, 'HIGH', G.w - 30 - dotWidth('HIGH', 2.6), 137, 2.6, rgba(colorAt(col, 1, 0), 0.95));
         }
       }
 
       // frequency marks and the centre read-out
-      for (const m of FREQ_MARKS) dotCenter(g, m[0], m[1] - G.x, 190, 2.9, 'rgba(150,196,255,0.82)', { ghost: 'rgba(150,196,255,0.06)' });
-      dotCenter(g, f.center.slice(0, 12), 696 - G.x, 187, 3.8, '#d4fff4', { ghost: 'rgba(160,255,230,0.06)' });
-      main.composite(f.gain);
+      if (vintage() && L && ['BLUE', 'FALL', 'ECHO', 'DIGI', 'ICE'].includes(pattern)) {
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = 'rgba(0,0,0,0.92)';
+        for (let c = 0; c < N; c++) {
+          const p = L.cell(c, 0);
+          g.fillRect((p[0] + p[2]) / 2 - 0.9, 0, 1.8, BASE + 6);
+        }
+        g.globalCompositeOperation = 'source-over';
+      }
+      if (vintage()) {
+        const barred = pattern === 'BLUE' || pattern === 'FALL' || pattern === 'ECHO' || pattern === 'DIGI' || pattern === 'ICE' || pattern === 'TRI';
+        if (barred) {
+          // silk-screened on the window: a figure under every bar and a level scale at both ends
+          const rub = noise(555);
+          const ink = (str, x, y) => {
+            const a = 0.55 + rub() * 0.25;
+            text(main.print, str, x + 0.7, y + 0.4, 9.5, 'rgba(190,200,180,' + a * 0.45 + ')', { weight: 700 });
+            text(main.print, str, x, y, 9.5, 'rgba(196,200,178,' + a + ')', { weight: 700 });
+          };
+          main.print.setTransform(main.s, 0, 0, main.s, 0, 0);
+          (f.labels || []).forEach((l, c) => {
+            const p = L.cell(c, 0);
+            ink(l, pattern === 'TRI' ? 58 + (c + 0.5) * 31 * spread() : (p[0] + p[2]) / 2, pattern === 'ICE' ? 177 : 175);
+          });
+          ink('Hz', 46, 175);
+          ['+6', '0', '-6', '-12', '-20', 'dB'].forEach((t, i) => {
+            const y = i < 5 ? [18, 42, 74, 110, 150][i] : 175;
+            if (i < 5) {
+              ink(t, 40, y);
+              ink(t, G.w - 40, y);
+            }
+          });
+        }
+        dotCenter(g, f.center.slice(0, 20), G.w / 2, 190, 3.3, rgba(colorAt(col === 'MULTI' ? 'BLUE' : col, 0.5, 0), 1), { ghost: 'rgba(150,200,185,0.09)' });
+      } else for (const m of FREQ_MARKS) dotCenter(g, m[0], m[1] - G.x, 190, 2.9, 'rgba(150,196,255,0.82)', { ghost: 'rgba(150,196,255,0.06)' });
+      if (!vintage()) dotCenter(g, f.center.slice(0, 12), 696 - G.x, 187, 3.8, '#d4fff4', { ghost: 'rgba(160,255,230,0.06)' });
+      main.composite(f.gain * (vintage() ? 0.95 + Math.random() * 0.05 : 1));
     }
 
     // ---- receiver ----
@@ -1175,6 +1388,7 @@
 
     function drawReceiver(f) {
       paintSubBase(f.lit, f.source);
+      sub.aged = vintage();
       const g = sub.begin();
       g.translate(-R.x, -R.y);
       for (let ch = 0; ch < 2; ch++) {
@@ -1329,12 +1543,20 @@
       }
       if (!chromeKey) resize();
       if (!chrome.width) return;
-      const ck = px.toFixed(3) + '|' + frame.power;
+      if (N !== bandCount()) {
+        LAYOUTS = buildLayouts(bandCount());
+        baseKey = '';
+        history = [];
+      }
+      const ck = px.toFixed(3) + '|' + frame.power + '|' + state.finish;
       if (ck !== chromeKey) {
         chromeKey = ck;
         const g = chrome.getContext('2d');
         g.setTransform(px, 0, 0, px, 0, 0);
-        paintChrome(g, frame);
+        paintChrome(g, Object.assign({ bands: bandCount() }, frame));
+        if (vintage()) paintWear(g);
+        unit.classList.toggle('vintage', vintage());
+        host.classList.toggle('vintage', vintage());
       }
       const vu = [0, 0];
       const vuPeak = [0, 0];
@@ -1369,9 +1591,18 @@
       setPattern,
       patterns: PATTERNS,
       pattern: () => state.pattern,
+      bandCount,
+      finish: () => state.finish,
+      setFinish(v) {
+        state.finish = v === 'new' ? 'new' : 'vintage';
+        chromeKey = '';
+        baseKey = '';
+        save();
+      },
       prefs: () => JSON.parse(JSON.stringify(state)),
       load(p) {
         if (!p || typeof p !== 'object') return;
+        if (p.finish === 'new' || p.finish === 'vintage') state.finish = p.finish;
         if (PATTERNS.includes(p.pattern)) state.pattern = p.pattern;
         if (p.color === '' || COLORS.includes(p.color)) state.color = p.color;
         if (Number.isInteger(p.illum) && ILLUMS[p.illum]) state.illum = p.illum;
@@ -1386,7 +1617,7 @@
         applyIllum();
       },
       reset() {
-        Object.assign(state, { pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) });
+        Object.assign(state, { finish: 'vintage', pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) });
         applyIllum();
       },
     };

@@ -1048,10 +1048,10 @@
     state.tempEqUntil = 0;
     state.osdUntil = 0;
     state.classicBands = 15;
-    const resetBands = state.skin === 'deck' ? 32 : 15; // RESET keeps the design that is on screen
+    deck.reset();
+    const resetBands = state.skin === 'deck' ? deck.bandCount() : 15; // RESET keeps the design that is on screen
     engine.setBandCount(resetBands);
     model.resize(resetBands);
-    deck.reset();
     state.customHue = 200;
     state.customSat = 100;
     state.illumHue = 30;
@@ -1332,6 +1332,7 @@
         theater: state.theater,
         skin: state.skin,
         deckPattern: deck.pattern(),
+        deckFinish: deck.finish(),
         volume: knobs.vol.value,
         eqPreset: state.eqPreset,
         dsp: engine.dsp,
@@ -1378,6 +1379,11 @@
     setTheater: (on) => setTheater(!!on),
     setSkin,
     deckPatterns: deck.patterns,
+    setDeckFinish: (v) => {
+      deck.setFinish(v);
+      applySkin(); // the band count follows the finish
+      syncUI();
+    },
     setDeckPattern: (p) => {
       if (!state.power) return;
       deck.setPattern(p);
@@ -1547,7 +1553,7 @@
   // shows the chosen design and gives the analyzer its band count
   function applySkin() {
     const on = state.skin === 'deck';
-    const bands = on ? 32 : state.classicBands;
+    const bands = on ? deck.bandCount() : state.classicBands;
     if (engine.bandCount !== bands) {
       engine.setBandCount(bands);
       model.resize(bands);
@@ -1568,7 +1574,7 @@
     'src-file': () => selectSource('file'),
     play: togglePlay,
     mode: whenOn(() => (state.skin === 'deck' ? deck.cyclePattern(1) : cycleMode())),
-    band: whenOn(() => (state.skin === 'deck' ? flash('32 BAND') : cycleBands())),
+    band: whenOn(() => (state.skin === 'deck' ? flash(deck.bandCount() + ' BAND') : cycleBands())),
     speed: whenOn(cycleSpeed),
     fullscreen: toggleFullscreen,
     keysound: () => state.power && toggleKeySound(),
@@ -2268,6 +2274,7 @@
       dim: state.dim,
       disc: state.power && state.source === 'file',
       date: new Date(),
+      labels: engine.bands.map((b) => b.label),
       agc: engine.agc,
       dsp: engine.dsp !== 0,
       sleep: state.sleepAt > 0,
