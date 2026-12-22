@@ -9,6 +9,7 @@
   const W = 1390;
   const H = 744;
   const TOP_H = 366; // the upper deck alone (the "display only" view)
+  const TITLE = { x: 538, y: 26, w: 434, h: 43 }; // the window in the header, between logo and model name
   const BANDS_NEW = 32;
   const BANDS_VINTAGE = 14; // the analyzers of the day had a dozen or so fat bars
   const MAX_BANDS = 32;
@@ -386,13 +387,19 @@
     return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
   }
 
+  // the aged set is brushed silver; the new one keeps its champagne finish
+  let silver = true;
+  const ink = () => (silver ? '#2a2d32' : '#37322a');
+
   function paintDeckPlate(g, x, y, w, h) {
     // outer shadow edge, champagne body, brushed grain, bevel
     roundRect(g, x - 2, y - 1, w + 4, h + 4, 24);
-    g.fillStyle = '#17140f';
+    g.fillStyle = silver ? '#121315' : '#17140f';
     g.fill();
     roundRect(g, x, y, w, h, 22);
-    g.fillStyle = vgrad(g, y, y + h, [[0, '#f6f2e8'], [0.035, '#e2dccd'], [0.12, '#bdb5a4'], [0.45, '#a9a190'], [0.7, '#bcb4a2'], [0.93, '#8d8575'], [1, '#575043']]);
+    g.fillStyle = vgrad(g, y, y + h, silver
+      ? [[0, '#ffffff'], [0.035, '#e8ebee'], [0.12, '#c3c7cc'], [0.45, '#adb1b7'], [0.7, '#c2c6cb'], [0.93, '#8e9298'], [1, '#505359']]
+      : [[0, '#f6f2e8'], [0.035, '#e2dccd'], [0.12, '#bdb5a4'], [0.45, '#a9a190'], [0.7, '#bcb4a2'], [0.93, '#8d8575'], [1, '#575043']]);
     g.fill();
     g.save();
     g.clip();
@@ -400,7 +407,7 @@
     for (let i = 0; i < 2600; i++) {
       const ly = y + rnd() * h;
       const lx = x + rnd() * w - 60;
-      g.fillStyle = rnd() > 0.5 ? 'rgba(255,252,240,' + (0.03 + rnd() * 0.11) + ')' : 'rgba(40,32,20,' + (0.02 + rnd() * 0.07) + ')';
+      g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,' + (0.03 + rnd() * 0.13) + ')' : 'rgba(25,28,34,' + (0.02 + rnd() * 0.07) + ')';
       g.fillRect(lx, ly, 30 + rnd() * 240, 0.6 + rnd() * 0.6);
     }
     const side = g.createLinearGradient(x, 0, x + w, 0);
@@ -422,7 +429,7 @@
   function paintWell(g, x, y, w, h, t, b) {
     // a black smoked window set into the metal: bright lip, dark rim, glossy black
     chamfer(g, x - 7, y - 7, w + 14, h + 14, t + 3, b + 3, 14);
-    g.fillStyle = vgrad(g, y - 7, y + h + 7, [[0, '#4a4438'], [0.5, '#8d8676'], [0.97, '#fbf8ee'], [1, '#c9c2b0']]);
+    g.fillStyle = vgrad(g, y - 7, y + h + 7, silver ? [[0, '#43464b'], [0.5, '#8b8f95'], [0.97, '#fbfdff'], [1, '#c4c8cd']] : [[0, '#4a4438'], [0.5, '#8d8676'], [0.97, '#fbf8ee'], [1, '#c9c2b0']]);
     g.fill();
     chamfer(g, x - 3, y - 3, w + 6, h + 6, t + 1, b + 1, 12);
     g.fillStyle = vgrad(g, y, y + h, [[0, '#050505'], [1, '#2b2822']]);
@@ -500,8 +507,9 @@
       g.fillStyle = gr;
       g.fillRect(x0, y, x1 - x0, 1.4);
     };
-    line(510, 605, 44);
-    line(905, 990, 44);
+    roundRect(g, TITLE.x - 4, TITLE.y - 3, TITLE.w + 8, TITLE.h + 6, 6);
+    g.fillStyle = vgrad(g, TITLE.y - 3, TITLE.y + TITLE.h + 3, [[0, '#000'], [0.85, '#08090b'], [1, '#5a5e64']]);
+    g.fill();
     text(g, 'DIGITAL SPECTRUM ANALYZER', 1097, 38, 12.5, '#e8e2d2');
     text(g, 'SA-7000   /   ' + info.bands + ' BAND', 1097, 54, 12.5, '#e6c583', { italic: true });
     // gloss across the corner of the window
@@ -528,8 +536,8 @@
       text(g, l[0], cx, 319, 9.5, '#cfc9ba');
     });
     // side column legends (the values under PEAK / LEVEL / ILLUM are live text elements)
-    text(g, 'POWER', 1327, 72, 11.5, '#37322a', { engrave: true });
-    text(g, 'RESET', 1327, 340, 11, '#37322a', { engrave: true });
+    text(g, 'POWER', 1327, 72, 11.5, ink(), { engrave: true });
+    text(g, 'RESET', 1327, 340, 11, ink(), { engrave: true });
 
     // ---- lower deck ----
     paintWell(g, 40, 392, 1064, 236, 34, 34);
@@ -565,7 +573,7 @@
     // key bays
     const bay = (x, w) => {
       roundRect(g, x - 2, 650, w + 4, 58, 10);
-      g.fillStyle = vgrad(g, 650, 708, [[0, '#5a5344'], [1, '#fdfaf0']]);
+      g.fillStyle = vgrad(g, 650, 708, silver ? [[0, '#54585e'], [1, '#fbfdff']] : [[0, '#5a5344'], [1, '#fdfaf0']]);
       g.fill();
       roundRect(g, x, 652, w, 54, 9);
       g.fillStyle = '#0a0a09';
@@ -594,7 +602,7 @@
     g.fill();
 
     // the feature printing every component of the period carried
-    const print = (str, x, y, o) => text(g, str, x, y, 8.6, '#3c362b', Object.assign({ engrave: true, spacing: 0.9 }, o));
+    const print = (str, x, y, o) => text(g, str, x, y, 8.6, ink(), Object.assign({ engrave: true, spacing: 0.9 }, o));
     print('HI-FI STEREO GRAPHIC ANALYZER', 100, 348.5, { align: 'left' });
     print('DIGITAL SIGNAL PROCESSOR   \u2022   FL DISPLAY SYSTEM', 695, 348.5);
     print(info.bands + ' BAND REAL TIME', 1206, 348.5, { align: 'right', italic: true });
@@ -624,28 +632,28 @@
     const rnd = noise(31337);
     g.save();
     g.globalCompositeOperation = 'multiply';
-    g.fillStyle = '#e6d9bc';
+    g.fillStyle = '#dfe1e3';
     g.fillRect(0, 0, W, H);
     for (let i = 0; i < 70; i++) {
       const x = rnd() * W;
-      const y = rnd() > 0.5 ? (rnd() > 0.5 ? 6 : 355) : rnd() > 0.5 ? 382 : 736;
+      const y = [6, 355, 382, 736][Math.floor(rnd() * 4)];
       const r = 14 + rnd() * 60;
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(120,100,70,' + (0.12 + rnd() * 0.22) + ')');
-      gr.addColorStop(1, 'rgba(120,100,70,0)');
+      gr.addColorStop(0, 'rgba(92,94,98,' + (0.1 + rnd() * 0.2) + ')');
+      gr.addColorStop(1, 'rgba(92,94,98,0)');
       g.fillStyle = gr;
       g.fillRect(x - r, y - r, r * 2, r * 2);
     }
     g.globalCompositeOperation = 'source-over';
     for (let i = 0; i < 9000; i++) {
-      g.fillStyle = rnd() > 0.55 ? 'rgba(255,250,235,' + rnd() * 0.14 + ')' : 'rgba(20,14,6,' + rnd() * 0.2 + ')';
+      g.fillStyle = rnd() > 0.55 ? 'rgba(255,255,255,' + rnd() * 0.14 + ')' : 'rgba(10,12,16,' + rnd() * 0.2 + ')';
       g.fillRect(rnd() * W, rnd() * H, 1.3, 1.3);
     }
     g.lineWidth = 0.7;
     for (let i = 0; i < 150; i++) {
       const x = rnd() * W;
       const y = rnd() * H;
-      g.strokeStyle = rnd() > 0.45 ? 'rgba(255,252,240,' + (0.12 + rnd() * 0.3) + ')' : 'rgba(30,22,10,' + (0.12 + rnd() * 0.25) + ')';
+      g.strokeStyle = rnd() > 0.45 ? 'rgba(255,255,255,' + (0.12 + rnd() * 0.3) + ')' : 'rgba(20,22,28,' + (0.12 + rnd() * 0.25) + ')';
       g.beginPath();
       g.moveTo(x, y);
       g.lineTo(x + (rnd() - 0.5) * 70, y + (rnd() - 0.5) * 16);
@@ -675,19 +683,19 @@
     film.height = H;
     (function paintFilm(g) {
       const lamp = g.createRadialGradient(W * 0.2, -120, 40, W * 0.2, -120, W * 0.85);
-      lamp.addColorStop(0, 'rgba(255,226,170,0.17)');
-      lamp.addColorStop(0.5, 'rgba(255,220,160,0.04)');
-      lamp.addColorStop(1, 'rgba(255,220,160,0)');
+      lamp.addColorStop(0, 'rgba(238,244,255,0.17)');
+      lamp.addColorStop(0.5, 'rgba(230,238,255,0.04)');
+      lamp.addColorStop(1, 'rgba(230,238,255,0)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, W, H);
       const shade = g.createLinearGradient(0, 0, W, H);
       shade.addColorStop(0.35, 'rgba(0,0,0,0)');
-      shade.addColorStop(1, 'rgba(8,5,2,0.42)');
+      shade.addColorStop(1, 'rgba(2,4,8,0.34)');
       g.fillStyle = shade;
       g.fillRect(0, 0, W, H);
       const rnd = noise(2024);
       for (let i = 0; i < 26000; i++) {
-        g.fillStyle = rnd() > 0.5 ? 'rgba(255,245,225,' + rnd() * 0.075 + ')' : 'rgba(0,0,0,' + rnd() * 0.13 + ')';
+        g.fillStyle = rnd() > 0.5 ? 'rgba(245,248,255,' + rnd() * 0.075 + ')' : 'rgba(0,0,0,' + rnd() * 0.13 + ')';
         g.fillRect(rnd() * W, rnd() * H, 1.6, 1.6);
       }
     })(film.getContext('2d'));
@@ -1464,49 +1472,75 @@
       sub.composite(Math.max(0.55, f.gain));
     }
 
-    // ---- title window in the header (now playing) ----
-    const title = el('canvas', 'dk-title', [612, 31, 292, 26]);
-    title.width = 876;
-    title.height = 78;
+    // ---- title display (now playing): the window in the header, sixteen rows of dots ----
+    const title = canvas('dk-title', unit);
+    Object.assign(title.style, { left: TITLE.x + 'px', top: TITLE.y + 'px', width: TITLE.w + 'px', height: TITLE.h + 'px' });
+    const DOT = 2.5; // pitch of the dot grid
+    const COLS = Math.floor((TITLE.w - 8) / DOT);
+    const ghostDots = canvas();
     let titleKey = '';
     function drawTitle(f) {
       const t = f.title || (f.power ? (f.opening ? '** WELCOME TO DIGITAL SOUND **' : 'HI-FI STEREO SYSTEM') : '');
       if (t !== scroll.text) scroll = { text: t, start: f.now };
-      // plain English is set in the crisp 5x7 face; anything else (Japanese titles) uses the 16-row bitmaps
+      // plain English is set in the 5x7 face at double size; anything else (Japanese) uses the 16-row bitmaps
       const upper = t.toUpperCase().slice(0, 100);
       const plain = Array.from(upper).every((ch) => VFD.FONT[ch]);
       const glyphs = plain ? [] : Array.from(t).slice(0, 100).map(VFD.glyphBitmap);
-      const cols = plain ? Math.ceil(dotWidth(upper, 9) / 4.6) : glyphs.reduce((a, gl) => a + gl.w + 1, 0);
-      const visible = 186;
-      const off = cols > visible ? Math.floor(Math.max(0, f.now - scroll.start - 1800) / 55) % (cols + 30) : 0;
-      const k = t + '|' + off + '|' + f.lit;
+      const cols = plain ? upper.length * 12 - 2 : glyphs.reduce((a, gl) => a + gl.w + 1, 0);
+      const off = cols > COLS ? Math.floor(Math.max(0, f.now - scroll.start - 1800) / 45) % (cols + 40) : 0;
+      const w = Math.round(TITLE.w * px);
+      const h = Math.round(TITLE.h * px);
+      const k = t + '|' + off + '|' + f.lit + '|' + w + '|' + f.dim;
       if (k === titleKey) return;
       titleKey = k;
-      title.style.visibility = t ? 'visible' : 'hidden';
+      if (title.width !== w || title.height !== h) {
+        title.width = ghostDots.width = w;
+        title.height = ghostDots.height = h;
+        const gg = ghostDots.getContext('2d');
+        gg.setTransform(px, 0, 0, px, 0, 0);
+        gg.fillStyle = 'rgba(120,170,160,0.11)';
+        for (let c = 0; c < COLS; c++) for (let r = 0; r < 16; r++) gg.fillRect(4 + c * DOT, 0.8 + r * DOT, DOT * 0.74, DOT * 0.74);
+      }
       const g = title.getContext('2d');
-      g.clearRect(0, 0, 876, 78);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.drawImage(ghostDots, 0, 0);
+      if (!f.lit || !t) return;
+      g.setTransform(px, 0, 0, px, 0, 0);
+      // every lit dot twice: a soft halo, then the dot itself
+      const lamp = (col, row, size) => {
+        if (col + size <= 0 || col >= COLS) return;
+        for (let dx = 0; dx < size; dx++) {
+          for (let dy = 0; dy < size; dy++) {
+            if (col + dx < 0 || col + dx >= COLS) continue;
+            const x = 4 + (col + dx) * DOT;
+            const y = 0.8 + (row + dy) * DOT;
+            g.fillStyle = 'rgba(80,255,215,0.17)';
+            g.fillRect(x - 0.9, y - 0.9, DOT * 0.74 + 1.8, DOT * 0.74 + 1.8);
+            g.fillStyle = f.dim ? 'rgba(130,220,200,0.85)' : '#b8ffee';
+            g.fillRect(x, y, DOT * 0.82, DOT * 0.82);
+          }
+        }
+      };
       const draw = (x0) => {
         if (plain) {
-          dotText(g, upper, 12 + x0 * 4.6, 9, 9, '#f5cf9a');
+          for (let i = 0; i < upper.length; i++) {
+            const gl = VFD.FONT[upper[i]];
+            for (let c = 0; c < 5; c++) for (let r = 0; r < 7; r++) if (gl[c] & (1 << r)) lamp(x0 + i * 12 + c * 2, 1 + r * 2, 2);
+          }
           return;
         }
         let col = x0;
         for (const gl of glyphs) {
-          for (let y = 0; y < 16; y++) for (let x = 0; x < gl.w; x++) if (gl.rows[y] & (1 << x)) g.fillRect(12 + (col + x) * 4.6, 2 + y * 4.6, 3.8, 3.8);
+          for (let y = 0; y < 16; y++) for (let x = 0; x < gl.w; x++) if (gl.rows[y] & (1 << x)) lamp(col + x, y, 1);
           col += gl.w + 1;
         }
       };
-      g.save();
-      g.beginPath();
-      g.rect(10, 0, 856, 78);
-      g.clip();
-      g.fillStyle = '#f5cf9a';
-      if (cols <= visible) draw(Math.floor((visible - cols) / 2));
+      if (cols <= COLS) draw(Math.floor((COLS - cols) / 2));
       else {
         draw(-off);
-        draw(cols + 30 - off);
+        draw(cols + 40 - off);
       }
-      g.restore();
     }
 
     // ---- per frame ----
@@ -1553,6 +1587,7 @@
         chromeKey = ck;
         const g = chrome.getContext('2d');
         g.setTransform(px, 0, 0, px, 0, 0);
+        silver = vintage();
         paintChrome(g, Object.assign({ bands: bandCount() }, frame));
         if (vintage()) paintWear(g);
         unit.classList.toggle('vintage', vintage());

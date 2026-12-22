@@ -1244,7 +1244,7 @@ body.idle.theater .deck-host { bottom: 10px; }
 .dk-chrome { left: 0; top: 0; width: 1390px; height: 744px; }
 .dk-analyzer { border-radius: 9px; }
 .dk-receiver, .dk-analyzer, .dk-title { pointer-events: none; }
-.dk-title { background: #07090f; border-radius: 3px; }
+.dk-title { border-radius: 4px; }
 .dk-glass, .dk-legend, .dk-slot, .dk-timer { border-radius: 6px; }
 .dk-legend:hover { background: rgba(var(--il), 0.08) !important; }
 
@@ -1313,8 +1313,8 @@ body.idle.theater .deck-host { bottom: 10px; }
 body.theater .deck-host .dk-unit > :not(.dk-chrome):not(.dk-analyzer):not(.dk-glass):not(.dk-list):not(.dk-title):not(.demo):not(.dk-legend):not(.black):not(.dk-value):not(.dk-power):not(.dk-pin) { display: none; }
 
 /* aged finish: matte keys that have lost their shine, flat lamps behind the legends */
-.dk-unit.vintage .dk-chrome { filter: saturate(0.82) contrast(0.93) brightness(0.93); }
-.dk-unit.vintage.night .dk-chrome { filter: saturate(0.82) brightness(0.5); }
+.dk-unit.vintage .dk-chrome { filter: brightness(0.99); }
+.dk-unit.vintage.night .dk-chrome { filter: brightness(0.5); }
 .dk-unit.vintage button.green, .dk-unit.vintage button.green.sq { border-radius: 3px; background: linear-gradient(#56544c, #3d3c36 18%, #33322d 80%, #282722); box-shadow: 0 0 0 2px #17160f, inset 0 1px 0 rgba(255, 245, 215, 0.22), inset 0 -2px 3px rgba(0, 0, 0, 0.5); }
 .dk-unit.vintage button.green.on { filter: none; }
 .dk-unit.vintage button.dark { border-radius: 3px; background: linear-gradient(#4a4842, #34332e 18%, #2a2925 80%, #1f1e1b); box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.18), inset 0 -2px 3px rgba(0, 0, 0, 0.55); }
@@ -1324,10 +1324,12 @@ body.theater .deck-host .dk-unit > :not(.dk-chrome):not(.dk-analyzer):not(.dk-gl
 .dk-unit.vintage button.green span::after { background: #20201a; box-shadow: inset 0 1px 1px #000; }
 .dk-unit.vintage button.green.on span::after, .dk-unit.vintage button.dark.on span::after { background: rgb(var(--il)); box-shadow: 0 0 5px rgb(var(--il)); }
 .dk-unit.vintage button.demo span { color: #e9b98a; }
-.dk-unit.vintage .dk-knob { filter: sepia(0.22) brightness(0.92); }
+.dk-unit.vintage .dk-knob { background: radial-gradient(circle, #0a0a0b 60%, #e2e6ea 63%, #63666c 66%, #17181a 70%); }
 .dk-unit.vintage .dk-knob .ring { box-shadow: 0 0 0 2px rgba(var(--il), 0.75), 0 0 7px 1px rgba(var(--il), 0.35), inset 0 0 8px rgba(0, 0, 0, 0.9); }
 .dk-unit.vintage .dk-power { filter: saturate(0.6) brightness(0.9); }
-.dk-unit.vintage .dk-list { filter: sepia(0.15); }
+.dk-unit.vintage button.black { box-shadow: 0 0 0 2px #5e6268, 0 0 0 3.5px rgba(250, 252, 255, 0.75), 0 3px 5px rgba(0, 0, 0, 0.5), inset 0 1.5px 0 rgba(255, 255, 255, 0.18); }
+.dk-unit.vintage .dk-value { color: #25282d; }
+.dk-unit.vintage.night .dk-value { color: #b4b8be; }
 .dk-unit .dk-film { left: 0; top: 0; width: 1390px; height: 744px; pointer-events: none; z-index: 5; display: none; }
 .dk-unit.vintage .dk-film { display: block; }
 /* the set stands against plain black */
