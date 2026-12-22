@@ -1229,3 +1229,85 @@ body {
   .set-look:hover { border-color: #4a4e55; }
 }
 
+
+/* ---- the second design, "VFD-7000" (js/deck.js): a fixed 1390 x 744 panel scaled to the window ---------------- */
+body.deck-on .stage, body.deck-on .palette-toggle { display: none; }
+.deck-host { position: fixed; left: 12px; right: 12px; top: 10px; bottom: 54px; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.deck-host[hidden] { display: none; }
+body.settings-open .deck-host { right: 486px; }
+body.idle.theater .deck-host { bottom: 10px; }
+.dk-unit { position: absolute; left: 0; top: 0; width: 1390px; height: 744px; transform-origin: 0 0; --il: 118, 255, 160; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.dk-unit > *, .dk-list > * { box-sizing: border-box; margin: 0; padding: 0; }
+.dk-unit > * { position: absolute; }
+.dk-unit button { border: 0; background: none; cursor: pointer; color: inherit; font: inherit; -webkit-tap-highlight-color: transparent; }
+.dk-unit button:focus-visible, .dk-knob:focus-visible { outline: 2px solid rgb(var(--il)); outline-offset: 2px; }
+.dk-chrome { left: 0; top: 0; width: 1390px; height: 744px; }
+.dk-analyzer { border-radius: 9px; }
+.dk-receiver, .dk-analyzer, .dk-title { pointer-events: none; }
+.dk-title { background: #07090f; border-radius: 3px; }
+.dk-glass, .dk-legend, .dk-slot, .dk-timer { border-radius: 6px; }
+.dk-legend:hover { background: rgba(var(--il), 0.08) !important; }
+
+.dk-list { border-right: 1px solid #2c3134; background: #0b0f10 !important; border-radius: 6px 0 0 6px; }
+.dk-pat { display: block; width: 100%; height: 19.2px; }
+.dk-pat canvas { display: block; width: 90px; height: 16px; margin: 1.5px 0 0 2px; }
+.dk-pat:hover canvas { filter: brightness(1.6); }
+
+.dk-unit button.dk-key { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; letter-spacing: 0.4px; }
+.dk-key span { position: relative; color: #e9fff1; text-shadow: 0 0 6px rgba(var(--il), 0.95), 0 0 12px rgba(var(--il), 0.5); pointer-events: none; }
+.dk-unit button.dk-key:active { transform: translateY(1.5px); filter: brightness(0.86); }
+
+.dk-unit button.black { border-radius: 8px; background: linear-gradient(#4a4a4e, #1c1c1f 14%, #101012 70%, #232326); box-shadow: 0 0 0 2px #6c6555, 0 0 0 3.5px rgba(255, 252, 240, 0.75), 0 3px 5px rgba(0, 0, 0, 0.5), inset 0 1.5px 0 rgba(255, 255, 255, 0.28); }
+
+.dk-unit button.green { border-radius: 6px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.06) 22%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.35)),
+    radial-gradient(ellipse 72% 64% at 50% 52%, rgba(var(--il), 0.62), rgba(var(--il), 0.24) 70%, rgba(var(--il), 0.1)),
+    #16251c;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.6), inset 1px 0 0 rgba(255, 255, 255, 0.22), inset -1px 0 0 rgba(255, 255, 255, 0.22), inset 0 -3px 5px rgba(0, 0, 0, 0.55); }
+.dk-unit button.green span::after { content: ""; position: absolute; left: 50%; top: 100%; width: 22px; height: 2.5px; margin: 3px 0 0 -11px; border-radius: 2px; background: rgba(var(--il), 0.45); }
+.dk-unit button.green:not(.sq):not(.func) span::after { width: 54px; margin: 8px 0 0 -27px; }
+.dk-unit button.green.sq { font-size: 13.5px; box-shadow: 0 0 0 3px #0c0d0d, 0 0 0 4.5px #4c4d4f, inset 0 1.5px 0 rgba(255, 255, 255, 0.6), inset 1px 0 0 rgba(255, 255, 255, 0.22), inset -1px 0 0 rgba(255, 255, 255, 0.22), inset 0 -3px 5px rgba(0, 0, 0, 0.55); }
+.dk-unit button.green.func { font-size: 18px; }
+.dk-unit button.green.on { filter: brightness(1.28) saturate(1.12); }
+.dk-unit button.green.on span::after { background: #eafff2; box-shadow: 0 0 6px rgb(var(--il)); }
+
+.dk-unit button.dark { border-radius: 6px; font-size: 14px; background: linear-gradient(#6a6a69, #3b3b3a 10%, #232322 62%, #151515 92%, #333); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 4px rgba(0, 0, 0, 0.7); }
+.dk-unit button.dark.on span::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; margin-top: 2px; border-radius: 2px; background: #cfffe0; box-shadow: 0 0 7px rgb(var(--il)); }
+
+.dk-unit button.demo { border-radius: 4px; border: 2px solid #8a6b45; background: linear-gradient(#2a2117, #15100b); font-size: 14.5px; }
+.dk-unit button.demo span { color: #e9b98a; text-shadow: 0 0 5px rgba(255, 170, 90, 0.5); }
+.dk-unit button.demo.on { border-color: #ffc37a; box-shadow: 0 0 9px rgba(255, 170, 80, 0.65); }
+
+.dk-unit button.dk-power { border-radius: 50%; background: radial-gradient(circle at 50% 42%, #2a5fb0, #0a1d45 62%, #02060f); box-shadow: 0 0 0 3px #d9d4c6, 0 0 0 4.5px #6b6455, 0 4px 6px rgba(0, 0, 0, 0.5); }
+.dk-power i { position: absolute; inset: 11px; border: 2.6px solid #cfeaff; border-top-color: transparent; border-radius: 50%; filter: drop-shadow(0 0 4px #5fb4ff); }
+.dk-power i::after { content: ""; position: absolute; left: 50%; top: -5px; width: 2.6px; height: 11px; margin-left: -1.3px; background: #cfeaff; border-radius: 2px; }
+.dk-unit button.dk-power::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid rgba(110, 185, 255, 0.85); box-shadow: 0 0 7px rgba(90, 170, 255, 0.8), inset 0 0 5px rgba(90, 170, 255, 0.6); }
+.dk-unit button.dk-power:active { transform: translateY(1px); filter: brightness(0.85); }
+.dk-unit.off .dk-power { filter: saturate(0.45) brightness(0.75); }
+.dk-value { font-size: 11.5px; font-weight: 700; text-align: center; line-height: 14px; color: #37322a; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
+.dk-unit button.dk-pin { border-radius: 50%; background: radial-gradient(circle at 42% 36%, #8b8c90, #2b2c2f 38%, #08080a 56%, #25221d 70%); box-shadow: 0 1.5px 0 rgba(255, 255, 255, 0.7), inset 0 2px 3px #000; }
+.dk-unit button.dk-pin:active { filter: brightness(0.7); }
+
+.dk-knob { border-radius: 50%; cursor: ns-resize; touch-action: none; background: radial-gradient(circle, #0a0a0b 60%, #d8d1bd 63%, #6c6553 66%, #1a1916 70%); box-shadow: 0 6px 12px rgba(0, 0, 0, 0.7); }
+.dk-knob .ring { position: absolute; inset: 14px; border-radius: 50%; background: repeating-conic-gradient(#17191a 0 2deg, #2e3132 2deg 4deg); box-shadow: 0 0 0 3px rgb(var(--il)), 0 0 10px 3px rgba(var(--il), 0.6), inset 0 0 8px rgba(0, 0, 0, 0.9); }
+.dk-knob .cap { position: absolute; inset: 27px; border-radius: 50%; background: conic-gradient(from 20deg, #222427, #7a7d83 12%, #2a2c30 25%, #1b1d20 37%, #6b6e74 58%, #2a2c30 72%, #232528 86%, #222427); box-shadow: 0 0 0 2px #55585c, 0 5px 9px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.45); }
+.dk-knob .cap::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle, rgba(255, 255, 255, 0.05) 0 0.6px, rgba(0, 0, 0, 0.09) 0.6px 1.8px); }
+.dk-knob .ind { position: absolute; inset: 0; transform: rotate(var(--a, 0deg)); pointer-events: none; }
+.dk-knob .ind i { position: absolute; left: 50%; top: 28px; width: 5px; height: 27px; margin-left: -2.5px; border-radius: 3px; background: #fbf8ee; box-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
+.dk-unit.off .dk-knob .ring { box-shadow: 0 0 0 3px #3a4a40, inset 0 0 8px rgba(0, 0, 0, 0.9); }
+.dk-knoblabel { font-size: 13.5px; font-weight: 700; letter-spacing: 1px; text-align: center; line-height: 18px; color: #e4ddca; }
+
+.dk-slotlamp { border-radius: 2px; background: #243240; }
+.dk-slotlamp.on { background: #a8d8ff; box-shadow: 0 0 8px #5fb4ff; }
+
+.dk-unit.off button.green { filter: saturate(0.4) brightness(0.62); }
+.dk-unit.off .dk-key span { color: #8d938e; text-shadow: none; }
+.dk-unit.off button.green span::after { background: rgba(255, 255, 255, 0.16); box-shadow: none; }
+/* NIGHT: the whole panel steps back, the lit displays and legends stay readable */
+.dk-unit .dk-chrome { transition: filter 0.3s; }
+.dk-unit.night .dk-chrome { filter: brightness(0.52); }
+.dk-unit.night .dk-key, .dk-unit.night .dk-knob, .dk-unit.night .dk-power, .dk-unit.night .dk-pin { filter: brightness(0.74); }
+.dk-unit.night .dk-value { color: #bdb6a4; text-shadow: none; }
+
+body.theater .deck-host .dk-unit > :not(.dk-chrome):not(.dk-analyzer):not(.dk-glass):not(.dk-list):not(.dk-title):not(.demo):not(.dk-legend):not(.black):not(.dk-value):not(.dk-power):not(.dk-pin) { display: none; }

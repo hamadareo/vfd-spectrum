@@ -1724,6 +1724,8 @@
   VFD.OPENING = OPENING;
   VFD.openingLevels = openingLevels;
   VFD.openingGlow = openingGlow;
+  VFD.FONT = FONT;
+  VFD.glyphBitmap = glyphBitmap;
   VFD.THEMES = THEMES;
   VFD.hueTheme = hueTheme;
   VFD.hslRgb = hslRgb;

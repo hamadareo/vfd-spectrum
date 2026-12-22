@@ -105,6 +105,9 @@
     bootStart: 0,
     openHold: -1, // developer aid: freeze the opening at this many seconds (vfdApp.holdOpening)
     byeUntil: 0,
+    skin: 'classic', // 'classic' (VFD-5000) or 'deck' (VFD-7000, js/deck.js)
+    classicBands: 15, // the classic design's band count, kept while the 32-band deck is shown
+    timerStart: 0,
     themeIdx: 0,
     speedIdx: 0,
     dim: false,
@@ -136,6 +139,29 @@
     eqUser: new Float32Array(15),
   };
 
+  // ---- the second design (VFD-7000) ----------------------------------------------------------
+  const deck = window.VFD.createDeck($('#deck'), {
+    native: NATIVE,
+    info: () => ({ power: state.power }),
+    action: (name) => actions[name] && actions[name](),
+    flash: (t) => flash(t),
+    save: () => scheduleSave(),
+    swallowed: () => {
+      const s = swallowClick;
+      swallowClick = false;
+      return s;
+    },
+    stepDim: (d) => stepDim(d),
+    knob: (kind) => (kind === 'vol' ? knobs.vol : knobs.sens).value,
+    setKnob: (kind, v) => (kind === 'vol' ? knobs.vol : knobs.sens).set(v),
+    openFiles: () => openFiles(),
+    bindHold: (el, dir) => queueMicrotask(() => bindHold(el, dir)),
+    resetTimer: () => {
+      state.timerStart = performance.now();
+      flash('TIMER 00');
+    },
+  });
+
   // ---- persistence: the unit remembers its settings, like a real head unit -------------------
   function loadPrefs() {
     // In the Mac app the settings live in a file of the app's own, handed over as window.VFD_PREFS; the browser copy
@@ -153,7 +179,9 @@
     return {
       power: state.power,
       modeIdx: MODES[state.modeIdx].kind === 'clock' ? 0 : state.modeIdx, // never boot into the clock
-      bandCount: engine.bandCount,
+      bandCount: state.skin === 'deck' ? state.classicBands : engine.bandCount,
+      skin: state.skin,
+      deck: deck.prefs(),
       themeIdx: state.themeIdx,
       speedIdx: state.speedIdx,
       tiltIdx: panel.tiltIdx,
@@ -234,6 +262,9 @@
     model.resize(prefs.bandCount);
   }
   if (Number.isInteger(prefs.themeIdx) && THEMES[prefs.themeIdx]) state.themeIdx = prefs.themeIdx;
+  deck.load(prefs.deck);
+  if (prefs.skin === 'deck') state.skin = 'deck';
+  state.classicBands = engine.bandCount;
   if (Number.isInteger(prefs.speedIdx) && SPEEDS[prefs.speedIdx]) state.speedIdx = prefs.speedIdx;
   const savedTilt = Number.isInteger(prefs.tiltIdx) && prefs.tiltIdx >= 0 && prefs.tiltIdx < 3 ? prefs.tiltIdx : 0;
   state.dim = !!prefs.dim;
@@ -408,6 +439,7 @@
     engine.click('relay');
     state.power = true;
     state.bootStart = performance.now();
+    state.timerStart = state.bootStart;
     state.autoNextAt = state.bootStart + (state.autoPattern + 4) * 1000; // after the opening
     scheduleSave();
     syncUI();
@@ -1011,8 +1043,11 @@
     state.eqEdit = false;
     state.tempEqUntil = 0;
     state.osdUntil = 0;
-    engine.setBandCount(15);
-    model.resize(15);
+    state.classicBands = 15;
+    const resetBands = state.skin === 'deck' ? 32 : 15; // RESET keeps the design that is on screen
+    engine.setBandCount(resetBands);
+    model.resize(resetBands);
+    deck.reset();
     state.customHue = 200;
     state.customSat = 100;
     state.illumHue = 30;
@@ -1113,7 +1148,7 @@
   }
 
   function setBands(n) {
-    if (!BAND_CYCLE[n] || n === engine.bandCount) return;
+    if (state.skin === 'deck' || !BAND_CYCLE[n] || n === engine.bandCount) return;
     engine.setBandCount(n);
     model.resize(n);
     flash(n + ' BAND');
@@ -1230,6 +1265,7 @@
   });
 
   function applyLook(id) {
+    setSkin('classic'); // the ready-made looks belong to the VFD-5000 design
     const L = LOOKS.find((l) => l.id === id);
     if (!L) return;
     const p = lookParts(L);
@@ -1290,6 +1326,8 @@
         sync: state.sync,
         fps: state.fps,
         theater: state.theater,
+        skin: state.skin,
+        deckPattern: deck.pattern(),
         volume: knobs.vol.value,
         eqPreset: state.eqPreset,
         dsp: engine.dsp,
@@ -1334,6 +1372,13 @@
     setSync,
     setFps,
     setTheater: (on) => setTheater(!!on),
+    setSkin,
+    deckPatterns: deck.patterns,
+    setDeckPattern: (p) => {
+      if (!state.power) return;
+      deck.setPattern(p);
+      syncUI();
+    },
     setVolume: (v) => knobs.vol.set(v),
     setPreset: setPresetIdx,
     toggleEqEdit: () => state.power && toggleEqEdit(),
@@ -1473,6 +1518,42 @@
     scheduleSave();
   }
 
+  function openFiles() {
+    fileInput.click();
+  }
+
+  function setSkin(skin) {
+    const next = skin === 'deck' ? 'deck' : 'classic';
+    if (next === state.skin) return;
+    if (next === 'deck') {
+      state.classicBands = engine.bandCount;
+      state.eqEdit = false;
+      state.tempEqUntil = 0;
+      state.osdUntil = 0;
+      setPalette(false);
+      closeTray();
+    }
+    state.skin = next;
+    applySkin();
+    flash(next === 'deck' ? 'VFD-7000' : 'VFD-5000');
+    scheduleSave();
+    syncUI();
+    if (settingsUI && !settingsEl.hidden) settingsUI.refresh();
+  }
+  // shows the chosen design and gives the analyzer its band count
+  function applySkin() {
+    const on = state.skin === 'deck';
+    const bands = on ? 32 : state.classicBands;
+    if (engine.bandCount !== bands) {
+      engine.setBandCount(bands);
+      model.resize(bands);
+    }
+    document.body.classList.toggle('deck-on', on);
+    $('#deck').hidden = !on;
+    layoutKey = ''; // the classic display re-lays itself out when it comes back
+    if (on) deck.resize();
+  }
+
   const whenOn = (fn) => () => state.power && fn();
   const actions = {
     reset: resetUnit,
@@ -1482,27 +1563,28 @@
     'src-tab': () => selectSource('tab'),
     'src-file': () => selectSource('file'),
     play: togglePlay,
-    mode: whenOn(cycleMode),
-    band: whenOn(cycleBands),
+    mode: whenOn(() => (state.skin === 'deck' ? deck.cyclePattern(1) : cycleMode())),
+    band: whenOn(() => (state.skin === 'deck' ? flash('32 BAND') : cycleBands())),
     speed: whenOn(cycleSpeed),
     fullscreen: toggleFullscreen,
     keysound: () => state.power && toggleKeySound(),
     agc: whenOn(toggleAgc),
     fps: whenOn(toggleFps),
-    color: whenOn(cycleTheme),
+    color: whenOn(() => (state.skin === 'deck' ? deck.cycleColor(1) : cycleTheme())),
     dim: whenOn(toggleDim),
     sync: whenOn(toggleSync),
-    eq: whenOn(toggleEqEdit),
+    eq: whenOn(() => (state.skin === 'deck' ? flash('EQ: VFD-5000') : toggleEqEdit())),
     preset: whenOn(cyclePreset),
     dsp: whenOn(cycleDsp),
     theater: () => setTheater(!state.theater),
-    illum: whenOn(cycleIllum),
+    illum: whenOn(() => (state.skin === 'deck' ? deck.cycleIllum() : cycleIllum())),
     motion: whenOn(cycleMotion),
     help: () => setHelp(helpEl.hidden),
-    palette: () => setPalette(paletteEl.hidden),
+    palette: () => (state.skin === 'deck' ? state.power && deck.cycleColor(1) : setPalette(paletteEl.hidden)),
     settings: () => setSettings(settingsEl.hidden),
-    tilt: whenOn(cycleTilt),
-    eject: openTray,
+    tilt: whenOn(() => { if (state.skin !== 'deck') cycleTilt(); }),
+    eject: () => (state.skin === 'deck' ? openFiles() : openTray()),
+    skin: () => setSkin(state.skin === 'deck' ? 'classic' : 'deck'),
   };
 
   document.addEventListener('click', (e) => {
@@ -1596,7 +1678,7 @@
     state.openHold = -1;
     engine.stopOpening();
     engine.releaseOutput();
-    if (e && e.target && e.target.closest && e.target.closest('.glass')) {
+    if (e && e.target && e.target.closest && e.target.closest('.glass, .dk-glass')) {
       swallowClick = true; // the click that skipped must not also change the display pattern
       setTimeout(() => (swallowClick = false), 500);
     }
@@ -1657,7 +1739,7 @@
   // tactile feedback: keys click on press and again (softer) on release
   const parTarget = { x: 0, y: 0 }; // viewer position, -1..1 (drives the mesh/filament parallax)
   const par = { x: 0, y: 0 };
-  const KEY_SELECTOR = '.btn, .power, .eject, .reset';
+  const KEY_SELECTOR = '.btn, .power, .eject, .reset, .dk-key, .dk-power, .dk-pin';
   document.addEventListener('pointerdown', (e) => {
     engine.unlockUi();
     engine.resume();
@@ -1704,7 +1786,7 @@
     }
     if (e.key === '[' || e.key === ']') {
       e.preventDefault();
-      if (state.power && !panel.open) {
+      if (state.power && !panel.open && state.skin !== 'deck') {
         nudgePanel(e.key === ']' ? 2 : -2);
         engine.click('servo', 300, 'nolatch');
         panel.tiltIdx = Math.max(0, PANEL_TILTS.indexOf(Math.round(panel.rest)));
@@ -1716,7 +1798,7 @@
     }
     if (e.key === 'C' && e.shiftKey) {
       e.preventDefault();
-      if (state.power) cycleTheme(-1); // Shift+C: the previous colour
+      if (state.power) (state.skin === 'deck' ? deck.cycleColor(-1) : cycleTheme(-1)); // Shift+C: the previous colour
       return;
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -1726,7 +1808,7 @@
     }
     const map = {
       p: 'power', ' ': 'play', m: 'mode', b: 'band', r: 'speed', v: 'fullscreen', k: 'keysound', a: 'agc', f: 'fps', c: 'color', d: 'dim', s: 'sync',
-      e: 'eq', x: 'preset', l: 'dsp', n: 'motion', h: 'help', '?': 'help', ',': 'settings', u: 'palette', z: 'theater', i: 'illum', o: 'eject', t: 'tilt', '1': 'src-demo', '2': 'src-mic', '3': 'src-tab', '4': 'src-file',
+      g: 'skin', e: 'eq', x: 'preset', l: 'dsp', n: 'motion', h: 'help', '?': 'help', ',': 'settings', u: 'palette', z: 'theater', i: 'illum', o: 'eject', t: 'tilt', '1': 'src-demo', '2': 'src-mic', '3': 'src-tab', '4': 'src-file',
     };
     const a = map[e.key.toLowerCase()];
     if (!a) return;
@@ -1807,6 +1889,7 @@
         if (state.power) {
           state.osd = { label: 'VOL', value: n, max: 40 };
           state.osdUntil = performance.now() + OSD_MS;
+          if (state.skin === 'deck') flash('VOL ' + n); // no volume screen there: the centre read-out says it
         }
         scheduleSave();
       }
@@ -1879,7 +1962,7 @@
   function currentTitle() {
     if (state.source === 'file') return state.trackTitle || state.fileName;
     if (state.source === 'mic' || state.source === 'tab') return npTitle();
-    if (state.source === 'demo') return 'SAMPLE BEAT  118 BPM  -  VFD-5000';
+    if (state.source === 'demo') return 'SAMPLE BEAT  118 BPM  -  ' + (state.skin === 'deck' ? 'VFD-7000' : 'VFD-5000');
     return '';
   }
 
@@ -1952,7 +2035,8 @@
     lastRun = now;
 
     const mode = effectiveMode(now);
-    refreshLayout(mode);
+    const onDeck = state.skin === 'deck';
+    if (!onDeck) refreshLayout(mode);
 
     const n = engine.bandCount;
     const openT = openingTime(now);
@@ -1967,7 +2051,8 @@
     if (state.autoPattern && state.power && !booting && now >= state.autoNextAt) {
       state.autoNextAt = now + state.autoPattern * 1000;
       const cur = MODES[state.modeIdx];
-      if (cur.kind !== 'clock' && !state.eqEdit && now >= state.osdUntil) {
+      if (onDeck) deck.cyclePattern(1);
+      else if (cur.kind !== 'clock' && !state.eqEdit && now >= state.osdUntil) {
         let next = state.modeIdx;
         do next = (next + 1) % MODES.length; while (MODES[next].kind === 'clock');
         setMode(next);
@@ -1991,7 +2076,7 @@
       } else {
         state.silentSince = 0;
       }
-      if (mode.kind === 'level') engine.getStereoLevels(lvl2);
+      if (mode.kind === 'level' || onDeck) engine.getStereoLevels(lvl2);
       else lvl2[0] = lvl2[1] = 0;
       if (mode.kind === 'scope') engine.getWave(wave);
     } else {
@@ -2129,12 +2214,52 @@
     ui.amber = st.amber;
     ui.rightText = st.right;
     ui.clock = mode.kind === 'clock' ? clockInfo() : null;
-    renderer.render(model, ui);
+    if (onDeck) renderDeck(now, dt, activity, booting, openT);
+    else renderer.render(model, ui);
+  }
+
+  // what the VFD-7000 design needs to draw one frame
+  function deckSource() {
+    if (!state.power || !state.source) return '';
+    return state.source === 'tab' ? (NATIVE ? 'SYS' : 'TAB') : state.source.toUpperCase();
+  }
+  function deckTime(now) {
+    let t = -1;
+    if (state.power && state.source === 'file') t = engine.getTime();
+    else if (state.power && isLive()) t = musicTime(now);
+    if (t < 0) t = state.power ? (now - state.timerStart) / 1000 : 0;
+    t = Math.max(0, Math.floor(t));
+    return pad2(Math.floor(t / 3600) % 100) + ':' + pad2(Math.floor(t / 60) % 60) + ':' + pad2(t % 60);
+  }
+  function renderDeck(now, dt, activity, booting, openT) {
+    const source = deckSource();
+    let center = source;
+    if (!state.power) center = now < state.byeUntil ? 'GOOD BYE' : '';
+    else if (booting) center = openT >= OPENING.flashAt ? 'HELLO' : '';
+    else if (now < state.flashUntil) center = state.flashText;
+    else if (state.silentSince && now - state.silentSince > 4000) center = Math.floor(now / 600) % 2 ? 'NO SIGNAL' : '';
+    deck.render({
+      now, dt, activity, model, meter,
+      power: state.power,
+      lit: state.power || now < state.byeUntil,
+      gain: state.power ? Math.max(0.05, state.warm) * dimGain() : dimGain(),
+      opening: booting,
+      openT,
+      allOn: booting && OPENING.checkOn(openT),
+      source,
+      center,
+      title: state.power && !booting ? currentTitle() : '',
+      playing: state.power && isPlaying(),
+      dim: state.dim,
+      disc: state.power && state.source === 'file',
+      time: deckTime(now),
+      date: new Date(),
+    });
   }
 
   // ---- init ----------------------------------------------------------------
   new ResizeObserver((entries) => {
-    renderer.resize(entries[0].contentRect.width, window.devicePixelRatio || 1);
+    if (entries[0].contentRect.width > 0) renderer.resize(entries[0].contentRect.width, window.devicePixelRatio || 1);
   }).observe(canvas);
 
   applySpeed();
@@ -2160,6 +2285,7 @@
   buildPalette();
   refreshPalette();
   applyDim();
+  if (state.skin === 'deck') applySkin();
   requestAnimationFrame(tick);
   // The Mac app behaves like a head unit on ignition: it comes up with the opening, unless it was switched off last time.
   if (NATIVE && state.autoStart) setTimeout(() => { if (!state.power) powerOn(state.lastSource || undefined); }, 900);
@@ -2188,5 +2314,5 @@
     }).catch(() => { /* not available: the app simply needs the network */ });
   }
 
-  window.vfdApp = { prefsJSON: () => JSON.stringify(prefsObject()), engine, model, meter, renderer, state, frame, actions, ui, openSettings: () => setSettings(true), settings: () => settingsUI, transport: { control, isPlaying, musicTime }, holdOpening: (t) => { state.openHold = t; }, skipOpening, panel: { state: panel, update: panelUpdate, move: movePanel, setAngle: setPanelAngle, open: openTray, close: closeTray } };
+  window.vfdApp = { deck, setSkin, prefsJSON: () => JSON.stringify(prefsObject()), engine, model, meter, renderer, state, frame, actions, ui, openSettings: () => setSettings(true), settings: () => settingsUI, transport: { control, isPlaying, musicTime }, holdOpening: (t) => { state.openHold = t; }, skipOpening, panel: { state: panel, update: panelUpdate, move: movePanel, setAngle: setPanelAngle, open: openTray, close: closeTray } };
 })();

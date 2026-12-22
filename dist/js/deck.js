@@ -1,0 +1,1256 @@
+// The second design: "VFD-7000", a champagne-silver two-deck component system (spectrum analyzer on top, receiver
+// below). Everything is laid out in a fixed 1390 x 744 design space and scaled to the window as one piece.
+// The chrome is painted once per size onto a canvas, the keys are real buttons, and the two displays are canvases
+// that are redrawn every frame. State and audio stay in main.js; this file only draws and reports key presses.
+(function (global) {
+  'use strict';
+  const VFD = (global.VFD = global.VFD || {});
+
+  const W = 1390;
+  const H = 744;
+  const TOP_H = 366; // the upper deck alone (the "display only" view)
+  const BANDS = 32;
+  const FONT_UI = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+
+  // glass of the analyzer, in design units
+  const G = { x: 152, y: 76, w: 1106, h: 224 };
+  const LIST = { x: 56, y: 76, w: 94 };
+  // receiver display (meters, date, time)
+  const R = { x: 270, y: 418, w: 800, h: 204 };
+
+  const PATTERNS = ['BLUE', 'ICE', 'DISC', 'DIAL', 'ECHO', 'FALL', 'DEPTH', 'TRI', 'DIGI', 'RING'];
+  // the colour a pattern wears until a colour key overrides it
+  const PATTERN_COLOR = { BLUE: 'BLUE', ICE: 'ICE', DISC: 'MULTI', DIAL: 'AMBER', ECHO: 'MULTI', FALL: 'MULTI', DEPTH: 'MULTI', TRI: 'MULTI', DIGI: 'GREEN', RING: 'MULTI' };
+  const COLORS = ['BLUE', 'GREEN', 'AMBER', 'MULTI', 'ICE', 'RED', 'VIOLET', 'WHITE', 'TRAFFIC'];
+  const SOLID = { BLUE: [112, 240, 220], GREEN: [110, 255, 130], AMBER: [255, 178, 40], ICE: [130, 195, 255], RED: [255, 84, 60], VIOLET: [185, 125, 255], WHITE: [225, 238, 255] };
+  const ILLUMS = [
+    { id: 'GREEN', rgb: [118, 255, 160] },
+    { id: 'BLUE', rgb: [118, 188, 255] },
+    { id: 'AMBER', rgb: [255, 182, 84] },
+    { id: 'WHITE', rgb: [228, 236, 255] },
+  ];
+  const LEVELS = [
+    { id: 'LOW', sens: 0.25 },
+    { id: 'MID', sens: 0.5 },
+    { id: 'HIGH', sens: 0.75 },
+  ];
+  const DEFAULT_MEMORY = [['BLUE', ''], ['FALL', ''], ['DEPTH', ''], ['RING', ''], ['ECHO', ''], ['DIAL', '']];
+  const BOTTOM_LABELS = [
+    // [printed legend, what pressing it does, tooltip]
+    ['SPECTRUM', 'mode', 'パターン切替'],
+    ['PEAK HOLD', 'peak', 'ピーク表示 ON / OFF'],
+    ['RESPONSE', 'speed', 'バーの落ちる速さ'],
+    ['WIDE', 'theater', 'ディスプレイだけを大きく表示'],
+    ['DIGITAL', 'fps', '30 / 60 fps'],
+    ['DISPLAY', 'dim', '減光'],
+    ['ILLUM', 'illum', 'キーの照明色'],
+    ['ANALYZER', 'agc', 'AGC ON / OFF'],
+    ['STEREO', 'dsp', '音場 (HALL / LIVE / CLUB)'],
+    ['CONTROL', 'settings', '設定'],
+  ];
+  // VU scale of the level indicator, and the dBFS peak that reads 0
+  const VU = [-20, -15, -10, -7, -5, -3, -1, 0, 1, 2, 3, 4];
+  const VU_ZERO_DBFS = -3.5;
+  const FREQ_MARKS = [['63', 216], ['125', 325], ['250', 432], ['500', 539], ['1K', 854], ['2K', 942], ['4K', 1030], ['8K', 1119], ['16K', 1209]];
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  const mix = (a, b, t) => [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
+
+  // by-frequency colouring: blue - cyan - green - yellow - orange
+  const MULTI_STOPS = [[0, [70, 150, 255]], [0.18, [80, 215, 255]], [0.34, [100, 255, 205]], [0.52, [120, 255, 110]], [0.68, [225, 250, 80]], [0.82, [255, 200, 50]], [1, [255, 128, 40]]];
+  function multi(x) {
+    x = clamp01(x);
+    for (let i = 1; i < MULTI_STOPS.length; i++) {
+      const b = MULTI_STOPS[i];
+      if (x <= b[0]) {
+        const a = MULTI_STOPS[i - 1];
+        return mix(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
+      }
+    }
+    return MULTI_STOPS[MULTI_STOPS.length - 1][1];
+  }
+  // colour of a cell at frequency position x (0..1) and height y (0..1)
+  function colorAt(id, x, y) {
+    if (id === 'MULTI') return multi(x);
+    if (id === 'TRAFFIC') return y > 0.8 ? [255, 70, 50] : y > 0.58 ? [255, 205, 60] : [90, 255, 120];
+    return SOLID[id] || SOLID.BLUE;
+  }
+
+  function canvas(cls, parent) {
+    const c = document.createElement('canvas');
+    if (cls) c.className = cls;
+    if (parent) parent.appendChild(c);
+    return c;
+  }
+
+  // ---- 5x7 dot-matrix text on a canvas -----------------------------------------------------------
+  function dotWidth(text, pitch) { return text.length * 6 * pitch - pitch; }
+  function dotText(g, text, x, y, pitch, color, opts) {
+    const o = opts || {};
+    const size = pitch * (o.fill || 0.8);
+    const font = VFD.FONT;
+    if (o.ghost) {
+      g.fillStyle = o.ghost;
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === ' ') continue;
+        for (let c = 0; c < 5; c++) for (let r = 0; r < 7; r++) g.fillRect(x + (i * 6 + c) * pitch, y + r * pitch, size, size);
+      }
+    }
+    g.fillStyle = color;
+    for (let i = 0; i < text.length; i++) {
+      const glyph = font[text[i]] || font['?'];
+      for (let c = 0; c < 5; c++) {
+        if (!glyph[c]) continue;
+        for (let r = 0; r < 7; r++) if (glyph[c] & (1 << r)) g.fillRect(x + (i * 6 + c) * pitch, y + r * pitch, size, size);
+      }
+    }
+  }
+  const dotCenter = (g, text, cx, y, pitch, color, opts) => dotText(g, text, cx - dotWidth(text, pitch) / 2, y, pitch, color, opts);
+
+  // A lit layer with its halo: draw into .g, then composite() puts the blurred copies under the crisp one.
+  class Glow {
+    constructor(view) {
+      this.view = view;
+      this.ctx = view.getContext('2d');
+      this.lit = canvas();
+      this.g = this.lit.getContext('2d');
+      this.mips = [canvas(), canvas(), canvas()];
+      this.base = canvas();
+      this.bg = this.base.getContext('2d');
+    }
+
+    resize(w, h, s) {
+      this.w = w;
+      this.h = h;
+      this.s = s;
+      for (const c of [this.view, this.lit, this.base]) {
+        c.width = Math.max(1, Math.round(w * s));
+        c.height = Math.max(1, Math.round(h * s));
+      }
+      this.mips.forEach((m, i) => {
+        m.width = Math.max(1, Math.round((w * s) / (2 << i)));
+        m.height = Math.max(1, Math.round((h * s) / (2 << i)));
+      });
+    }
+
+    begin() {
+      const g = this.g;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, this.lit.width, this.lit.height);
+      g.setTransform(this.s, 0, 0, this.s, 0, 0);
+      return g;
+    }
+
+    composite(gain) {
+      let src = this.lit;
+      for (const m of this.mips) {
+        const g = m.getContext('2d');
+        g.clearRect(0, 0, m.width, m.height);
+        g.drawImage(src, 0, 0, m.width, m.height);
+        src = m;
+      }
+      const ctx = this.ctx;
+      const { width, height } = this.view;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(this.base, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      const weights = [0.28, 0.4, 0.5];
+      for (let i = 0; i < 3; i++) {
+        ctx.globalAlpha = weights[i] * gain;
+        ctx.drawImage(this.mips[i], 0, 0, width, height);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = gain;
+      ctx.drawImage(this.lit, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---- chrome painting ----------------------------------------------------------------------------
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // rectangle with 45-degree-ish corner cuts (top cuts `t`, bottom cuts `b`), corners slightly rounded
+  function chamfer(g, x, y, w, h, t, b, r) {
+    const pts = [[x + t, y], [x + w - t, y], [x + w, y + t], [x + w, y + h - b], [x + w - b, y + h], [x + b, y + h], [x, y + h - b], [x, y + t]];
+    g.beginPath();
+    g.moveTo((pts[7][0] + pts[0][0]) / 2, (pts[7][1] + pts[0][1]) / 2);
+    for (let i = 0; i < 8; i++) {
+      const p = pts[i];
+      const n = pts[(i + 1) % 8];
+      g.arcTo(p[0], p[1], n[0], n[1], r);
+    }
+    g.closePath();
+  }
+
+  function vgrad(g, y0, y1, stops) {
+    const gr = g.createLinearGradient(0, y0, 0, y1);
+    for (const s of stops) gr.addColorStop(s[0], s[1]);
+    return gr;
+  }
+
+  // deterministic noise, so the brushed finish is the same at every resize
+  function noise(seed) {
+    let s = seed;
+    return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  }
+
+  function paintDeckPlate(g, x, y, w, h) {
+    // outer shadow edge, champagne body, brushed grain, bevel
+    roundRect(g, x - 2, y - 1, w + 4, h + 4, 24);
+    g.fillStyle = '#17140f';
+    g.fill();
+    roundRect(g, x, y, w, h, 22);
+    g.fillStyle = vgrad(g, y, y + h, [[0, '#f6f2e8'], [0.035, '#e2dccd'], [0.12, '#bdb5a4'], [0.45, '#a9a190'], [0.7, '#bcb4a2'], [0.93, '#8d8575'], [1, '#575043']]);
+    g.fill();
+    g.save();
+    g.clip();
+    const rnd = noise(9157 + y);
+    for (let i = 0; i < 2600; i++) {
+      const ly = y + rnd() * h;
+      const lx = x + rnd() * w - 60;
+      g.fillStyle = rnd() > 0.5 ? 'rgba(255,252,240,' + (0.03 + rnd() * 0.11) + ')' : 'rgba(40,32,20,' + (0.02 + rnd() * 0.07) + ')';
+      g.fillRect(lx, ly, 30 + rnd() * 240, 0.6 + rnd() * 0.6);
+    }
+    const side = g.createLinearGradient(x, 0, x + w, 0);
+    side.addColorStop(0, 'rgba(255,255,255,0.22)');
+    side.addColorStop(0.03, 'rgba(0,0,0,0.12)');
+    side.addColorStop(0.3, 'rgba(255,255,255,0.14)');
+    side.addColorStop(0.62, 'rgba(0,0,0,0.04)');
+    side.addColorStop(0.97, 'rgba(255,255,255,0.14)');
+    side.addColorStop(1, 'rgba(0,0,0,0.3)');
+    g.fillStyle = side;
+    g.fillRect(x, y, w, h);
+    g.restore();
+    roundRect(g, x + 8, y + 7, w - 16, h - 14, 16);
+    g.strokeStyle = vgrad(g, y, y + h, [[0, 'rgba(255,255,255,0.85)'], [0.5, 'rgba(255,255,255,0.15)'], [1, 'rgba(40,34,24,0.55)']]);
+    g.lineWidth = 2;
+    g.stroke();
+  }
+
+  function paintWell(g, x, y, w, h, t, b) {
+    // a black smoked window set into the metal: bright lip, dark rim, glossy black
+    chamfer(g, x - 7, y - 7, w + 14, h + 14, t + 3, b + 3, 14);
+    g.fillStyle = vgrad(g, y - 7, y + h + 7, [[0, '#4a4438'], [0.5, '#8d8676'], [0.97, '#fbf8ee'], [1, '#c9c2b0']]);
+    g.fill();
+    chamfer(g, x - 3, y - 3, w + 6, h + 6, t + 1, b + 1, 12);
+    g.fillStyle = vgrad(g, y, y + h, [[0, '#050505'], [1, '#2b2822']]);
+    g.fill();
+    chamfer(g, x, y, w, h, t, b, 11);
+    g.fillStyle = vgrad(g, y, y + h, [[0, '#222226'], [0.2, '#151518'], [0.75, '#09090b'], [1, '#121214']]);
+    g.fill();
+    chamfer(g, x + 5, y + 5, w - 10, h - 10, t - 2, b - 2, 9);
+    g.strokeStyle = 'rgba(255,255,255,0.09)';
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+
+  function text(g, str, x, y, size, color, opts) {
+    const o = opts || {};
+    g.font = (o.italic ? 'italic ' : '') + (o.weight || 700) + ' ' + size + 'px ' + FONT_UI;
+    g.textAlign = o.align || 'center';
+    g.textBaseline = 'middle';
+    if ('letterSpacing' in g) g.letterSpacing = (o.spacing || 0) + 'px';
+    if (o.engrave) {
+      g.fillStyle = 'rgba(255,255,255,0.6)';
+      g.fillText(str, x, y + 1);
+    }
+    g.fillStyle = color;
+    g.fillText(str, x, y);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+  }
+
+  // our own mark: five little analyzer bars under a rising arc
+  function paintLogo(g, x, y, height) {
+    const k = height / 30;
+    g.save();
+    g.translate(x, y);
+    g.scale(k, k);
+    g.beginPath();
+    g.arc(21, 22, 19, Math.PI * 1.12, Math.PI * 1.88);
+    g.strokeStyle = '#f2cf7a';
+    g.lineWidth = 3;
+    g.stroke();
+    const hs = [9, 17, 23, 15, 11];
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = i < 2 ? '#62c8ff' : i < 4 ? '#6ff2d0' : '#f2cf7a';
+      g.fillRect(2 + i * 8.4, 30 - hs[i], 5.6, hs[i]);
+    }
+    g.restore();
+    g.save();
+    g.translate(x + 46 * k, y + 16 * k);
+    g.transform(1, 0, -0.18, 1, 0, 0);
+    g.font = '900 ' + 31 * k + 'px ' + FONT_UI;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillStyle = vgrad(g, -13 * k, 13 * k, [[0, '#ffffff'], [0.5, '#e9edf2'], [0.52, '#b9c0ca'], [1, '#f4f6f8']]);
+    g.fillText('VFD SPECTRUM', 0, 0, 262 * k);
+    const used = Math.min(262 * k, g.measureText('VFD SPECTRUM').width);
+    g.font = '900 ' + 31 * k + 'px ' + FONT_UI;
+    g.fillStyle = '#f2cf7a';
+    g.fillText('7000', used + 8 * k, 0);
+    g.restore();
+  }
+
+  function paintChrome(g, info) {
+    g.fillStyle = '#050505';
+    g.fillRect(0, 0, W, H);
+    paintDeckPlate(g, 4, 3, 1382, 358);
+    paintDeckPlate(g, 4, 378, 1382, 362);
+
+    // ---- upper deck ----
+    paintWell(g, 38, 22, 1236, 310, 38, 38);
+    paintLogo(g, 104, 33, 29);
+    const line = (x0, x1, y) => {
+      const gr = g.createLinearGradient(x0, 0, x1, 0);
+      gr.addColorStop(0, 'rgba(190,170,130,0.05)');
+      gr.addColorStop(0.5, 'rgba(190,170,130,0.55)');
+      gr.addColorStop(1, 'rgba(190,170,130,0.05)');
+      g.fillStyle = gr;
+      g.fillRect(x0, y, x1 - x0, 1.4);
+    };
+    line(510, 605, 44);
+    line(905, 990, 44);
+    text(g, 'DIGITAL SPECTRUM ANALYZER', 1097, 38, 12.5, '#e8e2d2');
+    text(g, 'SA-7000   /   32 BAND', 1097, 54, 12.5, '#e6c583', { italic: true });
+    // gloss across the corner of the window
+    g.save();
+    chamfer(g, 38, 22, 1236, 310, 38, 38, 11);
+    g.clip();
+    g.beginPath();
+    g.moveTo(38, 22);
+    g.lineTo(190, 22);
+    g.lineTo(38, 250);
+    g.closePath();
+    g.fillStyle = 'rgba(255,255,255,0.035)';
+    g.fill();
+    g.restore();
+    // glass surround
+    roundRect(g, LIST.x - 2, G.y - 4, G.x + G.w - LIST.x + 4, G.h + 8, 12);
+    g.fillStyle = '#030305';
+    g.fill();
+    // legends under the glass
+    BOTTOM_LABELS.forEach((l, i) => {
+      const cx = 133 + i * 112.5;
+      g.fillStyle = '#6f6752';
+      g.fillRect(cx - 42, 308, 84, 2.4);
+      text(g, l[0], cx, 319, 9.5, '#cfc9ba');
+    });
+    g.fillStyle = vgrad(g, 340, 347, [[0, '#fffdf4'], [0.5, '#e9e4d6'], [1, '#6b6456']]);
+    roundRect(g, 98, 340, 1108, 6, 3);
+    g.fill();
+    g.fillStyle = 'rgba(40,34,24,0.45)';
+    g.fillRect(26, 352, 1338, 1.4);
+    // side column legends (the values under PEAK / LEVEL / ILLUM are live text elements)
+    text(g, 'POWER', 1327, 72, 11.5, '#37322a', { engrave: true });
+    text(g, 'RESET', 1327, 340, 11, '#37322a', { engrave: true });
+
+    // ---- lower deck ----
+    paintWell(g, 40, 392, 1064, 236, 34, 34);
+    paintWell(g, 1126, 392, 228, 236, 28, 14);
+    text(g, 'COLOR SELECT', 1240, 411, 12.5, '#e4ddca');
+    paintLogo(g, 276, 398, 19);
+    text(g, 'STEREO    /    DIGITAL  AUDIO  RECEIVER', 663, 408, 12.5, '#d9d3c2');
+    text(g, 'RX-7000', 1042, 409, 18, '#e6c583', { italic: true, align: 'right' });
+    // CD slot
+    g.strokeStyle = '#d6d1c4';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(295, 530, 10, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.arc(295, 530, 2.6, 0, Math.PI * 2);
+    g.stroke();
+    text(g, 'CD', 324, 530, 13, '#d6d1c4');
+    roundRect(g, 345, 517, 650, 29, 6);
+    g.fillStyle = vgrad(g, 517, 546, [[0, '#000'], [0.7, '#111113'], [0.86, '#5d5c60'], [1, '#1a1a1c']]);
+    g.fill();
+    roundRect(g, 351, 523, 638, 15, 4);
+    g.fillStyle = '#030303';
+    g.fill();
+    const rnd = noise(77);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + rnd() * 0.09 + ')';
+      g.fillRect(352 + rnd() * 634, rnd() > 0.5 ? 523 + rnd() * 3 : 534 + rnd() * 3, 1.6, 1);
+    }
+    // vent ticks right of the display
+    g.fillStyle = '#4d4c49';
+    for (let i = 0; i < 14; i++) g.fillRect(1077, 442 + i * 10.3, 12, 3);
+    // key bays
+    const bay = (x, w) => {
+      roundRect(g, x - 2, 650, w + 4, 58, 10);
+      g.fillStyle = vgrad(g, 650, 708, [[0, '#5a5344'], [1, '#fdfaf0']]);
+      g.fill();
+      roundRect(g, x, 652, w, 54, 9);
+      g.fillStyle = '#0a0a09';
+      g.fill();
+    };
+    bay(100, 522);
+    bay(638, 564);
+    bay(1243, 103);
+    // speaker slots
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = '#25221c';
+      g.fillRect(47 + i * 7, 664, 3.6, 31);
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      g.fillRect(50.6 + i * 7, 664, 1, 31);
+    }
+    g.fillStyle = 'rgba(40,34,24,0.45)';
+    g.fillRect(26, 730, 1338, 1.4);
+    // function LED
+    const led = g.createRadialGradient(1221, 678, 0, 1221, 680, 7);
+    led.addColorStop(0, info.power ? '#ffd9a0' : '#8a6a55');
+    led.addColorStop(0.45, info.power ? '#ff6a1e' : '#5a2c18');
+    led.addColorStop(1, '#2a1208');
+    g.beginPath();
+    g.arc(1221, 680, 7, 0, Math.PI * 2);
+    g.fillStyle = led;
+    g.fill();
+
+    // knob dial: ticks and +/- around the GAIN knob
+    const cx = 155;
+    const cy = 500;
+    for (let i = 0; i <= 44; i++) {
+      const a = (Math.PI / 180) * (-228 + (i * 276) / 44);
+      g.strokeStyle = '#c9c1a8';
+      g.lineWidth = i % 11 === 0 ? 2.4 : 1.5;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * 91, cy + Math.sin(a) * 91);
+      g.lineTo(cx + Math.cos(a) * 101, cy + Math.sin(a) * 101);
+      g.stroke();
+    }
+    text(g, '\u2212', 66, 576, 18, '#e4ddca');
+    text(g, '+', 243, 576, 18, '#e4ddca');
+  }
+
+  // ---- the deck --------------------------------------------------------------------------------------
+  VFD.createDeck = function (host, api) {
+    const state = { pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) };
+
+    host.innerHTML = '';
+    const unit = document.createElement('div');
+    unit.className = 'dk-unit';
+    host.appendChild(unit);
+    const chrome = canvas('dk-chrome', unit);
+    const analyzer = canvas('dk-analyzer', unit);
+    const receiver = canvas('dk-receiver', unit);
+    Object.assign(analyzer.style, { left: G.x + 'px', top: G.y + 'px', width: G.w + 'px', height: G.h + 'px' });
+    Object.assign(receiver.style, { left: R.x + 'px', top: R.y + 'px', width: R.w + 'px', height: R.h + 'px' });
+    const main = new Glow(analyzer);
+    const sub = new Glow(receiver);
+
+    const el = (tag, cls, rect, parent) => {
+      const e = document.createElement(tag);
+      e.className = cls;
+      if (tag === 'button') e.type = 'button';
+      if (rect) Object.assign(e.style, { left: rect[0] + 'px', top: rect[1] + 'px', width: rect[2] + 'px', height: rect[3] + 'px' });
+      (parent || unit).appendChild(e);
+      return e;
+    };
+    const key = (cls, rect, label, action, title) => {
+      const b = el('button', 'dk-key ' + cls, rect);
+      b.innerHTML = '<span>' + label + '</span>';
+      if (action) b.dataset.action = action;
+      if (title) b.title = title;
+      return b;
+    };
+    const press = (b, fn) => b.addEventListener('click', (e) => {
+      fn();
+      if (e.detail > 0) b.blur();
+    });
+    const save = () => api.save();
+    const say = (t) => api.flash(t);
+    const powered = () => api.info().power;
+
+    // glass: a click steps through the patterns (or switches the unit on)
+    const glass = el('button', 'dk-glass', [G.x, G.y, G.w, G.h]);
+    glass.title = 'クリックでパターン切替';
+    press(glass, () => {
+      if (api.swallowed()) return;
+      if (!powered()) api.action('power');
+      else cyclePattern(1);
+    });
+    glass.addEventListener('wheel', (e) => {
+      if (!powered()) return;
+      e.preventDefault();
+      api.stepDim(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
+    // pattern list
+    const list = el('div', 'dk-list', [LIST.x, G.y, LIST.w, 192]);
+    const items = PATTERNS.map((p) => {
+      const b = el('button', 'dk-pat', null, list);
+      b.dataset.pattern = p;
+      const c = canvas('', b);
+      c.width = 270;
+      c.height = 48;
+      press(b, () => {
+        if (!powered()) api.action('power');
+        setPattern(p);
+      });
+      b.setAttribute('aria-label', p);
+      return { id: p, b, c };
+    });
+    const demo = key('demo', [59, 271, 91, 27], 'DEMO', 'src-demo', 'デモ音源');
+
+    BOTTOM_LABELS.forEach((l, i) => {
+      const b = el('button', 'dk-legend', [133 + i * 112.5 - 46, 302, 92, 28]);
+      b.title = l[2];
+      b.setAttribute('aria-label', l[0]);
+      press(b, () => {
+        if (l[1] === 'peak') togglePeak();
+        else api.action(l[1]);
+      });
+    });
+
+    // side column
+    const power = el('button', 'dk-power', [1307, 20, 41, 41]);
+    power.dataset.action = 'power';
+    power.title = 'POWER (P)';
+    power.setAttribute('aria-label', 'Power');
+    power.innerHTML = '<i></i>';
+    const peakKey = key('black', [1286, 90, 84, 43], 'PEAK', null, 'ピーク表示');
+    const levelKey = key('black', [1286, 156, 84, 43], 'LEVEL', null, '感度 LOW / MID / HIGH');
+    const illumKey = key('black', [1286, 222, 84, 43], 'ILLUM', 'illum', 'キーの照明色 (I)');
+    const val = (y) => el('div', 'dk-value', [1286, y, 84, 14]);
+    const peakVal = val(132);
+    const levelVal = val(198);
+    const illumVal = val(264);
+    const reset = el('button', 'dk-pin', [1314, 298, 27, 27]);
+    reset.dataset.action = 'reset';
+    reset.title = 'RESET: 出荷状態に戻す';
+    reset.setAttribute('aria-label', 'Reset');
+
+    // GAIN / VOL knob
+    const knob = el('div', 'dk-knob', [72, 417, 166, 166]);
+    knob.tabIndex = 0;
+    knob.setAttribute('role', 'slider');
+    knob.title = 'ドラッグ / ホイールで調整。クリックで GAIN ⇔ VOL';
+    knob.innerHTML = '<div class="ring"></div><div class="cap"></div><div class="ind"><i></i></div>';
+    const knobLabel = el('div', 'dk-knoblabel', [75, 605, 160, 18]);
+    const knobValue = () => api.knob(state.knob);
+    const knobSet = (v) => api.setKnob(state.knob, clamp01(v));
+    let drag = null;
+    knob.addEventListener('pointerdown', (e) => {
+      try { knob.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+      drag = { y: e.clientY, x: e.clientX, v: knobValue(), moved: false };
+      e.preventDefault();
+    });
+    knob.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const d = drag.y - e.clientY + (e.clientX - drag.x);
+      if (Math.abs(d) > 3) drag.moved = true;
+      if (drag.moved) knobSet(drag.v + d / 180);
+    });
+    knob.addEventListener('pointerup', () => {
+      if (drag && !drag.moved) {
+        state.knob = state.knob === 'gain' ? 'vol' : 'gain';
+        say(state.knob === 'gain' ? 'KNOB GAIN' : 'KNOB VOL');
+        save();
+      }
+      drag = null;
+    });
+    knob.addEventListener('pointercancel', () => (drag = null));
+    knob.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      knobSet(knobValue() - Math.sign(e.deltaY) * 0.03);
+    }, { passive: false });
+    knob.addEventListener('keydown', (e) => {
+      const step = { ArrowUp: 0.025, ArrowRight: 0.025, ArrowDown: -0.025, ArrowLeft: -0.025 }[e.key];
+      if (step === undefined) return;
+      e.preventDefault();
+      knobSet(knobValue() + step);
+    });
+
+    const slot = el('button', 'dk-slot', [282, 512, 716, 39]);
+    slot.title = '音声ファイルを開く (O)';
+    slot.setAttribute('aria-label', 'Open audio files');
+    press(slot, () => api.openFiles());
+    const slotLamp = el('i', 'dk-slotlamp', [1012, 528, 30, 3.5]);
+
+    // colour keys
+    const colorKeys = [['BLUE', 1148, 431], ['GREEN', 1237, 431], ['AMBER', 1148, 492], ['MULTI', 1237, 492]].map((c) => {
+      const b = key('green sq', [c[1], c[2], 81, 52], c[0], null, c[0] + '（もう一度押すと自動に戻る）');
+      press(b, () => {
+        if (!powered()) return;
+        state.color = state.color === c[0] ? '' : c[0];
+        say('COLOR ' + (state.color || 'AUTO'));
+        save();
+      });
+      return { id: c[0], b };
+    });
+    const colorKey = key('green sq', [1148, 553, 170, 51], 'COLOR', 'color', '色を順に切替 (C)');
+
+    // bottom row
+    const memoryKeys = [0, 1, 2, 3, 4, 5].map((i) => {
+      const b = key('green', [103 + i * 86.6, 655, 83, 48], String(i + 1), null, 'タップで呼び出し / 長押しで今のパターンと色を登録');
+      let timer = null;
+      let stored = false;
+      b.addEventListener('pointerdown', () => {
+        stored = false;
+        timer = setTimeout(() => {
+          if (!powered()) return;
+          stored = true;
+          state.memory[i] = [state.pattern, state.color];
+          say('MEMORY ' + (i + 1));
+          save();
+        }, 700);
+      });
+      const stop = () => clearTimeout(timer);
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointerleave', stop);
+      b.addEventListener('pointercancel', stop);
+      press(b, () => {
+        if (stored) return;
+        if (!powered()) api.action('power');
+        state.color = state.memory[i][1];
+        setPattern(state.memory[i][0]);
+      });
+      return b;
+    });
+    const micKey = key('dark', [641, 655, 92, 48], 'MIC', 'src-mic', 'マイク');
+    const sysKey = key('dark', [734.5, 655, 92, 48], api.native ? 'SYS' : 'TAB', 'src-tab', api.native ? 'Mac の再生音' : '別タブの音声');
+    const prevKey = key('dark', [828, 655, 92, 48], '&#9664;', null, 'タップ: 前の曲 / 長押し: 巻戻し');
+    api.bindHold(prevKey, -1);
+    const playKey = key('dark', [921.5, 655, 92, 48], '&#9654;&#10074;&#10074;', 'play', '再生 / 停止 (Space)');
+    const nextKey = key('dark', [1015, 655, 92, 48], '&#9654;', null, 'タップ: 次の曲 / 長押し: 早送り');
+    api.bindHold(nextKey, 1);
+    const nightKey = key('dark', [1108.5, 655, 91, 48], 'NIGHT', 'dim', '夜間の減光 (D)');
+    key('green func', [1246, 655, 97, 48], 'FUNC', 'settings', '設定 (,)');
+    const timerKey = el('button', 'dk-timer', [770, 558, 235, 44]);
+    timerKey.title = 'クリックで経過時間をリセット';
+    timerKey.setAttribute('aria-label', 'Reset timer');
+    press(timerKey, () => api.resetTimer());
+
+    // ---- settings owned by the deck ----
+    function setPattern(p) {
+      if (!PATTERNS.includes(p)) return;
+      state.pattern = p;
+      say(p);
+      save();
+    }
+    function cyclePattern(dir) {
+      setPattern(PATTERNS[(PATTERNS.indexOf(state.pattern) + (dir || 1) + PATTERNS.length) % PATTERNS.length]);
+    }
+    function cycleColor(dir) {
+      const cur = COLORS.indexOf(colorId());
+      state.color = COLORS[(cur + (dir || 1) + COLORS.length) % COLORS.length];
+      say('COLOR ' + state.color);
+      save();
+    }
+    function cycleIllum() {
+      state.illum = (state.illum + 1) % ILLUMS.length;
+      say('ILLUM ' + ILLUMS[state.illum].id);
+      applyIllum();
+      save();
+    }
+    function togglePeak() {
+      if (!powered()) return;
+      state.peak = !state.peak;
+      say(state.peak ? 'PEAK ON' : 'PEAK OFF');
+      save();
+    }
+    press(peakKey, togglePeak);
+    press(levelKey, () => {
+      if (!powered()) return;
+      state.level = (state.level + 1) % LEVELS.length;
+      api.setKnob('gain', LEVELS[state.level].sens);
+      say('LEVEL ' + LEVELS[state.level].id);
+      save();
+    });
+    const colorId = () => state.color || PATTERN_COLOR[state.pattern];
+    function applyIllum() {
+      unit.style.setProperty('--il', ILLUMS[state.illum].rgb.join(','));
+    }
+
+    // ---- sizing ----
+    let scale = 1;
+    let px = 1; // device pixels per design unit of the canvases
+    let chromeKey = '';
+    let theater = false;
+    function resize() {
+      const bw = host.clientWidth;
+      const bh = host.clientHeight;
+      if (!bw || !bh) return;
+      const vw = W;
+      // the display-only view shows the upper deck alone
+      unit.style.clipPath = theater ? 'inset(0 0 ' + (H - TOP_H) + 'px 0)' : '';
+      const vh = theater ? TOP_H : H;
+      scale = Math.max(0.2, Math.min(bw / vw, bh / vh));
+      unit.style.transform = 'translate(' + ((bw - W * scale) / 2).toFixed(1) + 'px,' + ((bh - vh * scale) / 2).toFixed(1) + 'px) scale(' + scale.toFixed(4) + ')';
+      const want = Math.min(2.4, scale * (global.devicePixelRatio || 1));
+      if (Math.abs(want - px) > 0.01 || !chromeKey) {
+        px = want;
+        chrome.width = Math.round(W * px);
+        chrome.height = Math.round(H * px);
+        main.resize(G.w, G.h, px);
+        sub.resize(R.w, R.h, px);
+        chromeKey = '';
+        baseKey = '';
+        subKey = '';
+      }
+    }
+    new ResizeObserver(resize).observe(host);
+
+    // ---- pattern list sprites ----
+    let listKey = '';
+    function paintList(lit) {
+      const k = (lit ? state.pattern : '') + '|' + lit;
+      if (k === listKey) return;
+      listKey = k;
+      for (const it of items) {
+        const g = it.c.getContext('2d');
+        const sel = lit && it.id === state.pattern;
+        g.clearRect(0, 0, 270, 48);
+        g.shadowColor = sel ? 'rgba(90,255,220,0.95)' : 'transparent';
+        g.shadowBlur = sel ? 12 : 0;
+        const col = sel ? '#c8fff0' : '#56706c';
+        g.fillStyle = col;
+        g.fillRect(6, 3, 10, 41);
+        dotText(g, it.id, 27, 3, 6.1, col, { fill: 0.82 });
+      }
+    }
+
+    // ---- analyzer ----
+    let baseKey = '';
+    let history = [];
+    let discAngle = 0;
+    const needle = [0, 0];
+    const needleV = [0, 0];
+
+    // Each grid pattern is described by cell(col, row) -> [polygon], so the unlit ghost and the lit cells share it.
+    const quad = (g, p) => {
+      g.beginPath();
+      g.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+      g.closePath();
+      g.fill();
+    };
+    const box = (x, y, w, h) => [x, y, x + w, y, x + w, y + h, x, y + h];
+    const BASE = 167; // bottom of the bars, glass coordinates
+    const TOPY = 11;
+
+    function barLayout(left, pitch, width, rows) {
+      const rp = (BASE - TOPY) / rows;
+      return { rows, cell: (c, r) => box(left + c * pitch, BASE - (r + 1) * rp + rp * 0.3, width, rp * 0.68) };
+    }
+    const LAYOUTS = {
+      BLUE: barLayout(74, 30.1, 25, 16),
+      FALL: barLayout(42, 32.1, 26, 16),
+      ECHO: barLayout(58, 31, 24, 18),
+      ICE: (() => {
+        const rp = 4.9;
+        return { rows: 26, cell: (c, r) => box(62 + c * 30.8, 134 - (r + 1) * rp, 21, 3.3) };
+      })(),
+      DIGI: (() => {
+        const rp = (BASE - TOPY) / 22;
+        return { rows: 22, cell: (c, r) => box(58 + c * 31.1, BASE - (r + 1) * rp, 24, rp * 0.62) };
+      })(),
+      TRI: (() => {
+        const rows = 12;
+        const rp = (BASE - TOPY) / rows;
+        return {
+          rows,
+          cell: (c, r) => {
+            const x = 58 + c * 31;
+            const y = BASE - (r + 1) * rp + 1;
+            const h = rp - 2;
+            return (c + r) % 2 ? [x, y, x + 30, y, x + 15, y + h] : [x + 15, y, x + 30, y + h, x, y + h];
+          },
+        };
+      })(),
+      DEPTH: (() => {
+        // a floor of cells running away from the viewer: columns converge toward a point above the glass
+        const rows = 16;
+        const cx = G.w / 2;
+        const sx = (y) => 0.52 + 0.48 * ((y - TOPY) / (BASE - TOPY));
+        const yAt = (u) => BASE - (BASE - TOPY) * (u * 1.14 - u * u * 0.14);
+        return {
+          rows,
+          cell: (c, r) => {
+            const y0 = yAt((r + 0.72) / rows);
+            const y1 = yAt(r / rows);
+            const x0 = (c - BANDS / 2) * 30 + 2.5;
+            const x1 = x0 + 24;
+            return [cx + x0 * sx(y0), y0, cx + x1 * sx(y0), y0, cx + x1 * sx(y1), y1, cx + x0 * sx(y1), y1];
+          },
+        };
+      })(),
+      RING: (() => {
+        const rows = 11;
+        const cx = G.w / 2;
+        const cy = 172;
+        const at = (a, r) => [cx - Math.cos(a) * r * 3.15, cy - Math.sin(a) * r];
+        return {
+          rows,
+          cell: (c, r) => {
+            const a0 = Math.PI * (0.015 + (c * 0.97) / BANDS);
+            const a1 = a0 + (Math.PI * 0.97 * 0.8) / BANDS;
+            const r0 = 44 + r * 11;
+            const r1 = r0 + 7.6;
+            return [].concat(at(a0, r0), at(a0, r1), at(a1, r1), at(a1, r0));
+          },
+        };
+      })(),
+      DISC: (() => {
+        const rows = 8;
+        const cx = G.w / 2;
+        const cy = 90;
+        return {
+          rows,
+          cell: (c, r) => {
+            const a0 = (c / BANDS) * Math.PI * 2 - Math.PI / 2 + discAngle;
+            const a1 = a0 + ((Math.PI * 2) / BANDS) * 0.72;
+            const r0 = 27 + r * 6.8;
+            const r1 = r0 + 4.8;
+            return [cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0, cx + Math.cos(a0) * r1, cy + Math.sin(a0) * r1,
+              cx + Math.cos(a1) * r1, cy + Math.sin(a1) * r1, cx + Math.cos(a1) * r0, cy + Math.sin(a1) * r0];
+          },
+        };
+      })(),
+    };
+
+    // the quarter-circle LOW / HIGH meters of the DEPTH pattern
+    function fan(g, mirror, level, color, ghost) {
+      const rings = 10;
+      const ax = mirror ? G.w - 30 : 30;
+      const ay = 113;
+      const dir = mirror ? -1 : 1;
+      const n = Math.round(clamp01(level) * rings);
+      g.lineCap = 'butt';
+      for (let r = 0; r < rings; r++) {
+        const on = r < n;
+        if (!on && !ghost) continue;
+        g.strokeStyle = on && !ghost ? rgba(mix(color, [255, 255, 255], 0.12), 1) : rgba(color, 0.13);
+        g.lineWidth = 3 + r * 0.33;
+        const rad = 10 + r * 10.6;
+        for (let s = 0; s < 5; s++) {
+          const a0 = -Math.PI / 2 + s * 0.284;
+          const a1 = a0 + 0.255;
+          g.beginPath();
+          for (let k = 0; k <= 6; k++) {
+            const a = a0 + ((a1 - a0) * k) / 6;
+            const x = ax + dir * Math.cos(a) * rad * 1.32;
+            const y = ay + Math.sin(a) * rad;
+            if (k) g.lineTo(x, y);
+            else g.moveTo(x, y);
+          }
+          g.stroke();
+        }
+      }
+    }
+
+    function dialFace(g, cx, lit, level, peak, color, name) {
+      const cy = 224;
+      const rad = 194;
+      const A0 = -Math.PI / 2 - 0.9;
+      const A1 = -Math.PI / 2 + 0.9;
+      const ticks = 41;
+      for (let i = 0; i < ticks; i++) {
+        const u = i / (ticks - 1);
+        const a = A0 + (A1 - A0) * u;
+        const hot = u > 0.78;
+        const c = hot ? [255, 90, 60] : color;
+        const on = lit && u <= level + 1e-3;
+        g.strokeStyle = rgba(c, on ? 1 : lit ? 0.3 : 0.16);
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * (rad - (i % 5 === 0 ? 24 : 15)), cy + Math.sin(a) * (rad - (i % 5 === 0 ? 24 : 15)));
+        g.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+        g.stroke();
+      }
+      if (!lit) return;
+      ['-20', '-10', '-5', '0', '+4'].forEach((t, i) => {
+        const a = A0 + (A1 - A0) * [0, 0.24, 0.45, 0.75, 1][i];
+        dotCenter(g, t, cx + Math.cos(a) * (rad - 39), cy + Math.sin(a) * (rad - 39) - 6, 1.9, rgba(color, 0.8));
+      });
+      dotCenter(g, name, cx, 138, 3.4, rgba(color, 0.95));
+      const a = A0 + (A1 - A0) * clamp01(level);
+      g.strokeStyle = '#fff4dc';
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * 62, cy + Math.sin(a) * 62);
+      g.lineTo(cx + Math.cos(a) * (rad + 6), cy + Math.sin(a) * (rad + 6));
+      g.stroke();
+      if (state.peak && peak > 0.02) {
+        const p = A0 + (A1 - A0) * clamp01(peak);
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(cx + Math.cos(p) * (rad + 9), cy + Math.sin(p) * (rad + 9), 3.4, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+
+    // The fixed part of the glass: tinted background, unlit cells and frequency marks (rebuilt when it changes).
+    function paintBase(lit) {
+      const k = state.pattern + '|' + colorId() + '|' + lit;
+      if (k === baseKey && state.pattern !== 'DISC') return;
+      baseKey = k;
+      const g = main.bg;
+      g.setTransform(main.s, 0, 0, main.s, 0, 0);
+      g.fillStyle = vgrad(g, 0, G.h, [[0, '#07111a'], [0.75, '#050b12'], [1, '#080a10']]);
+      g.fillRect(0, 0, G.w, G.h);
+      const col = colorId();
+      if (lit) {
+        const tint = g.createLinearGradient(0, 0, G.w, 0);
+        for (let i = 0; i <= 6; i++) tint.addColorStop(i / 6, rgba(colorAt(col === 'TRAFFIC' ? 'GREEN' : col, i / 6, 0), 0.11));
+        g.fillStyle = tint;
+        g.fillRect(0, 0, G.w, BASE + 6);
+      }
+      const L = LAYOUTS[state.pattern];
+      if (L) {
+        for (let c = 0; c < BANDS; c++) {
+          for (let r = 0; r < L.rows; r++) {
+            g.fillStyle = rgba(colorAt(col, c / (BANDS - 1), r / (L.rows - 1)), lit ? 0.115 : 0.05);
+            quad(g, L.cell(c, r));
+          }
+        }
+      }
+      if (state.pattern === 'DEPTH') {
+        fan(g, false, 1, colorAt(col, 0, 0), true);
+        fan(g, true, 1, colorAt(col, 1, 0), true);
+      }
+      // smoked-glass reflection
+      g.fillStyle = vgrad(g, 0, 34, [[0, 'rgba(255,255,255,0.05)'], [1, 'rgba(255,255,255,0)']]);
+      g.fillRect(0, 0, G.w, 34);
+    }
+
+    function drawAnalyzer(f) {
+      const lit = f.lit;
+      if (state.pattern === 'DISC' && f.power) discAngle += f.dt * (0.35 + f.activity * 1.8);
+      paintBase(lit);
+      const g = main.begin();
+      if (!lit) {
+        main.composite(1);
+        return;
+      }
+      const col = colorId();
+      const model = f.model;
+      const n = Math.min(BANDS, model.bars.length);
+      const L = LAYOUTS[state.pattern];
+      const pattern = state.pattern;
+      const logoPhase = f.opening && f.openT >= VFD.OPENING.lineStart && f.openT < VFD.OPENING.flashAt;
+      const showPeak = state.peak && !f.opening;
+
+      if (pattern === 'ECHO') {
+        history.push(Float32Array.from(model.bars));
+        if (history.length > 16) history.shift();
+      } else history = [];
+
+      if (logoPhase) {
+        const t = f.openT;
+        const u = clamp01((t - VFD.OPENING.lineStart) / 0.35);
+        g.fillStyle = 'rgba(170,255,235,0.9)';
+        g.fillRect(G.w / 2 - 500 * u, 128, 1000 * u, 2.5);
+        const word = 'VFD-7000';
+        const shown = word.slice(0, Math.max(0, Math.floor((t - VFD.OPENING.letterStart) / VFD.OPENING.letterGap) + 1));
+        if (t >= VFD.OPENING.letterStart) dotText(g, shown, G.w / 2 - dotWidth(word, 9) / 2, 45, 9, '#c8fff0');
+        if (t >= VFD.OPENING.subStart) dotCenter(g, 'DIGITAL SPECTRUM ANALYZER', G.w / 2, 141, 2.8, 'rgba(160,215,255,0.9)');
+      } else if (pattern === 'DIAL') {
+        for (let ch = 0; ch < 2; ch++) {
+          const target = f.power ? clamp01(f.vu[ch] / 12) : 0;
+          // a needle with a little inertia and overshoot
+          needleV[ch] += (target - needle[ch]) * 190 * f.dt - needleV[ch] * Math.min(1, 16 * f.dt);
+          needle[ch] = clamp01(needle[ch] + needleV[ch] * f.dt);
+          dialFace(g, ch ? 803 : 303, true, needle[ch], clamp01(f.vuPeak[ch] / 12), colorAt(col, ch ? 0.82 : 0.25, 0), ch ? 'RIGHT' : 'LEFT');
+        }
+      } else if (L) {
+        const rows = L.rows;
+        for (let c = 0; c < n; c++) {
+          const x = c / (BANDS - 1);
+          const level = clamp01(model.bars[c]);
+          const lv = Math.round(level * rows);
+          const pk = Math.min(rows - 1, Math.round(clamp01(model.peaks[c]) * rows) - 1);
+          const color = (r) => colorAt(col, x, r / (rows - 1));
+          // FALL hangs from the top, so its rows are counted downward
+          const at = (r) => L.cell(c, pattern === 'FALL' ? rows - 1 - r : r);
+          for (let r = 0; r < lv; r++) {
+            const tip = r === lv - 1;
+            g.fillStyle = rgba(tip ? mix(color(r), [255, 255, 255], 0.3) : color(r), pattern === 'BLUE' && !tip ? 0.86 : 1);
+            quad(g, at(r));
+          }
+          if (showPeak && pk >= 0 && pk >= lv) {
+            const drop = pattern === 'FALL' ? Math.min(rows - 1, pk + 2) : pk;
+            g.fillStyle = rgba(mix(color(drop), [255, 255, 255], 0.38), 1);
+            quad(g, at(drop));
+          }
+          if (pattern === 'ECHO') {
+            [[history.length - 5, 0.6], [history.length - 9, 0.38], [history.length - 14, 0.22]].forEach((h) => {
+              const frame = history[h[0]];
+              if (!frame) return;
+              const er = Math.round(clamp01(frame[c]) * rows) - 1;
+              if (er >= lv) {
+                g.fillStyle = rgba(color(er), h[1]);
+                quad(g, L.cell(c, er));
+              }
+            });
+          }
+          if (pattern === 'ICE') {
+            const mirror = Math.round(level * 8);
+            for (let r = 0; r < mirror; r++) {
+              g.fillStyle = rgba(color(0), 0.3 * (1 - r / 9));
+              g.fillRect(62 + c * 30.8, 138 + r * 4.2, 21, 2.6);
+            }
+          }
+        }
+        if (pattern === 'DISC') {
+          // side wings: bass next to the disc, treble toward the edges
+          for (let c = 0; c < n; c++) {
+            const h = 3 + clamp01(model.bars[c]) * 120;
+            g.fillStyle = rgba(colorAt(col, c / (BANDS - 1), 0), 0.95);
+            for (const dir of [-1, 1]) {
+              const x = G.w / 2 + dir * (102 + c * 14) - 4;
+              for (let y = 0; y < h; y += 7) g.fillRect(x, 90 - y / 2 - 2.5, 8, 4.5);
+              for (let y = 7; y < h; y += 7) g.fillRect(x, 90 + y / 2 - 2.5, 8, 4.5);
+            }
+          }
+          g.fillStyle = 'rgba(200,255,240,0.95)';
+          g.beginPath();
+          g.arc(G.w / 2, 90, 6 + f.activity * 12, 0, Math.PI * 2);
+          g.fill();
+        }
+        if (pattern === 'DEPTH') {
+          let lo = 0;
+          let hi = 0;
+          for (let i = 0; i < 9; i++) {
+            lo += model.bars[i];
+            hi += model.bars[n - 1 - i];
+          }
+          fan(g, false, (lo / 9) * 1.25, colorAt(col, 0, 0), false);
+          fan(g, true, (hi / 9) * 1.35, colorAt(col, 1, 0), false);
+          dotText(g, 'LOW', 30, 137, 2.6, rgba(colorAt(col, 0, 0), 0.95));
+          dotText(g, 'HIGH', G.w - 30 - dotWidth('HIGH', 2.6), 137, 2.6, rgba(colorAt(col, 1, 0), 0.95));
+        }
+      }
+
+      // frequency marks and the centre read-out
+      for (const m of FREQ_MARKS) dotCenter(g, m[0], m[1] - G.x, 190, 2.9, 'rgba(150,196,255,0.82)', { ghost: 'rgba(150,196,255,0.06)' });
+      dotCenter(g, f.center.slice(0, 12), 696 - G.x, 187, 3.8, '#d4fff4', { ghost: 'rgba(160,255,230,0.06)' });
+      main.composite(f.gain);
+    }
+
+    // ---- receiver ----
+    let subKey = '';
+    let scroll = { text: '', start: 0 };
+    // segment positions of the two level bars (design units); the left one runs right to left
+    const segX = (ch, i) => (ch ? 723 + i * 25.1 : 617.5 - 25.1 - i * 25.1);
+    const SEG = (i) => (i < 7 ? [105, 255, 135] : i < 10 ? [255, 190, 60] : [255, 80, 70]);
+
+    function paintSubBase(lit, source) {
+      const k = lit + '|' + source;
+      if (k === subKey) return;
+      subKey = k;
+      const g = sub.bg;
+      g.setTransform(sub.s, 0, 0, sub.s, 0, 0);
+      g.clearRect(0, 0, R.w, R.h);
+      g.translate(-R.x, -R.y);
+      for (let ch = 0; ch < 2; ch++) {
+        for (let i = 0; i < 12; i++) {
+          g.fillStyle = rgba(SEG(i), i < 7 ? 0.17 : 0.2);
+          g.fillRect(segX(ch, i), 441, 23, 13);
+          text(g, (VU[i] > 0 ? '+' : '') + VU[i], segX(ch, i) + 11.5, 466, 10.5, lit ? '#e2d6b4' : '#8d8570');
+        }
+      }
+      const source2 = source || 'OFF';
+      text(g, source2, 339, 431, 11.5, '#e8dcb6');
+      text(g, source2, 1000, 431, 11.5, '#e8dcb6');
+      text(g, 'dB', 670, 448, 16, '#e8dcb6');
+      text(g, 'LEVEL INDICATOR', 670, 486, 15.5, '#e8dcb6');
+      text(g, 'TYPE-I   /   PEAK', 670, 500, 9.5, '#c9bf9f');
+      g.fillStyle = 'rgba(190,175,135,0.4)';
+      g.fillRect(316, 487, 236, 1.2);
+      g.fillRect(786, 487, 238, 1.2);
+      g.fillStyle = '#b9ad8a';
+      for (let i = 0; i < 3; i++) {
+        g.fillRect(559 + i * 4.5, 484, 2, 7);
+        g.fillRect(771 + i * 4.5, 484, 2, 7);
+      }
+    }
+
+    function drawReceiver(f) {
+      paintSubBase(f.lit, f.source);
+      const g = sub.begin();
+      g.translate(-R.x, -R.y);
+      for (let ch = 0; ch < 2; ch++) {
+        const n = f.power ? Math.floor(f.vu[ch] + 0.001) : 0;
+        const pk = state.peak && f.power ? Math.ceil(f.vuPeak[ch] - 0.001) - 1 : -1;
+        for (let i = 0; i < 12; i++) {
+          if (!(f.allOn || i < n || i === pk)) continue;
+          g.fillStyle = rgba(SEG(i), 1);
+          g.fillRect(segX(ch, i), 441, 23, 13);
+          g.fillStyle = 'rgba(255,255,255,0.42)';
+          g.fillRect(segX(ch, i) + 2, 443, 19, 7);
+        }
+      }
+      // date / weekday / timer: shown even in standby, like a clock
+      const d = f.date;
+      const ghost = { ghost: 'rgba(120,190,255,0.09)' };
+      const ice = f.lit ? '#cdeeff' : 'rgba(160,200,230,0.6)';
+      dotText(g, d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()), 321, 565, 4, ice, ghost);
+      dotCenter(g, ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][d.getDay()], 668, 565, 4, f.lit ? '#ffc58a' : 'rgba(220,170,120,0.6)', { ghost: 'rgba(255,180,110,0.09)' });
+      dotText(g, f.time, 1000 - dotWidth(f.time, 4), 565, 4, ice, ghost);
+      // master level ruler
+      const ruler = f.power ? clamp01((f.vu[0] + f.vu[1]) / 24) : 0;
+      const head = Math.round(ruler * 110);
+      for (let i = 0; i < 111; i++) {
+        const near = head - i;
+        g.fillStyle = f.lit && i <= head ? 'rgba(110,215,205,' + (near < 8 ? 1 - near * 0.08 : 0.42) + ')' : 'rgba(80,150,160,0.2)';
+        g.fillRect(282 + i * 7, 604, 4, near === 0 && f.power ? 9 : 3);
+        if (i % 12 === 0) g.fillRect(282 + i * 7, 610, 2, 3);
+      }
+      sub.composite(Math.max(0.55, f.gain));
+    }
+
+    // ---- title window in the header (now playing) ----
+    const title = el('canvas', 'dk-title', [612, 31, 292, 26]);
+    title.width = 876;
+    title.height = 78;
+    let titleKey = '';
+    function drawTitle(f) {
+      const t = f.title || '';
+      if (t !== scroll.text) scroll = { text: t, start: f.now };
+      // plain English is set in the crisp 5x7 face; anything else (Japanese titles) uses the 16-row bitmaps
+      const upper = t.toUpperCase().slice(0, 100);
+      const plain = Array.from(upper).every((ch) => VFD.FONT[ch]);
+      const glyphs = plain ? [] : Array.from(t).slice(0, 100).map(VFD.glyphBitmap);
+      const cols = plain ? Math.ceil(dotWidth(upper, 9) / 4.6) : glyphs.reduce((a, gl) => a + gl.w + 1, 0);
+      const visible = 186;
+      const off = cols > visible ? Math.floor(Math.max(0, f.now - scroll.start - 1800) / 55) % (cols + 30) : 0;
+      const k = t + '|' + off + '|' + f.lit;
+      if (k === titleKey) return;
+      titleKey = k;
+      title.style.visibility = t ? 'visible' : 'hidden';
+      const g = title.getContext('2d');
+      g.clearRect(0, 0, 876, 78);
+      const draw = (x0) => {
+        if (plain) {
+          dotText(g, upper, 12 + x0 * 4.6, 9, 9, '#f5cf9a');
+          return;
+        }
+        let col = x0;
+        for (const gl of glyphs) {
+          for (let y = 0; y < 16; y++) for (let x = 0; x < gl.w; x++) if (gl.rows[y] & (1 << x)) g.fillRect(12 + (col + x) * 4.6, 2 + y * 4.6, 3.8, 3.8);
+          col += gl.w + 1;
+        }
+      };
+      g.save();
+      g.beginPath();
+      g.rect(10, 0, 856, 78);
+      g.clip();
+      g.fillStyle = '#f5cf9a';
+      if (cols <= visible) draw(Math.floor((visible - cols) / 2));
+      else {
+        draw(-off);
+        draw(cols + 30 - off);
+      }
+      g.restore();
+    }
+
+    // ---- per frame ----
+    let lastKeys = '';
+    function syncKeys(f) {
+      const k = [f.power, f.source, f.playing, f.dim, state.pattern, state.color, state.peak, state.level, state.illum, state.knob, Math.round(api.knob(state.knob) * 100), f.disc].join('|');
+      if (k === lastKeys) return;
+      lastKeys = k;
+      unit.classList.toggle('off', !f.power);
+      unit.classList.toggle('night', f.dim);
+      micKey.classList.toggle('on', f.source === 'MIC');
+      sysKey.classList.toggle('on', f.source === 'SYS' || f.source === 'TAB');
+      demo.classList.toggle('on', f.source === 'DEMO');
+      playKey.classList.toggle('on', f.playing);
+      nightKey.classList.toggle('on', f.dim);
+      colorKeys.forEach((c) => c.b.classList.toggle('on', f.power && colorId() === c.id));
+      colorKey.classList.toggle('on', f.power);
+      memoryKeys.forEach((b, i) => b.classList.toggle('on', f.power && state.memory[i][0] === state.pattern && state.memory[i][1] === state.color));
+      slotLamp.classList.toggle('on', f.disc);
+      peakVal.textContent = state.peak ? 'ON' : 'OFF';
+      levelVal.textContent = LEVELS[state.level].id;
+      illumVal.textContent = ILLUMS[state.illum].id;
+      const v = Math.round(api.knob(state.knob) * 100);
+      knob.style.setProperty('--a', -135 + 270 * api.knob(state.knob) + 'deg');
+      knob.setAttribute('aria-valuenow', String(v));
+      knobLabel.textContent = (state.knob === 'gain' ? 'GAIN ' : 'VOL ') + v;
+    }
+
+    function render(frame) {
+      const theaterNow = document.body.classList.contains('theater');
+      if (theaterNow !== theater) {
+        theater = theaterNow;
+        resize();
+      }
+      if (!chromeKey) resize();
+      if (!chrome.width) return;
+      const ck = px.toFixed(3) + '|' + frame.power;
+      if (ck !== chromeKey) {
+        chromeKey = ck;
+        const g = chrome.getContext('2d');
+        g.setTransform(px, 0, 0, px, 0, 0);
+        paintChrome(g, frame);
+      }
+      const vu = [0, 0];
+      const vuPeak = [0, 0];
+      for (let ch = 0; ch < 2; ch++) {
+        vu[ch] = toSegments(frame.meter.bars[ch]);
+        vuPeak[ch] = toSegments(frame.meter.peaks[ch]);
+      }
+      const f = Object.assign({ vu, vuPeak }, frame);
+      paintList(f.lit);
+      drawAnalyzer(f);
+      drawReceiver(f);
+      drawTitle(f);
+      syncKeys(f);
+    }
+    // meter value (0..1 over -60..0 dBFS) -> number of lit VU segments (0..12, fractional)
+    function toSegments(v) {
+      const vuDb = v * 60 - 60 - VU_ZERO_DBFS;
+      if (vuDb < -26) return 0;
+      if (vuDb < VU[0]) return (vuDb + 26) / 6;
+      for (let i = 1; i < VU.length; i++) if (vuDb < VU[i]) return i + (vuDb - VU[i - 1]) / (VU[i] - VU[i - 1]);
+      return 12;
+    }
+
+    applyIllum();
+
+    return {
+      render,
+      resize,
+      cyclePattern,
+      cycleColor,
+      cycleIllum,
+      setPattern,
+      patterns: PATTERNS,
+      pattern: () => state.pattern,
+      prefs: () => JSON.parse(JSON.stringify(state)),
+      load(p) {
+        if (!p || typeof p !== 'object') return;
+        if (PATTERNS.includes(p.pattern)) state.pattern = p.pattern;
+        if (p.color === '' || COLORS.includes(p.color)) state.color = p.color;
+        if (Number.isInteger(p.illum) && ILLUMS[p.illum]) state.illum = p.illum;
+        if (typeof p.peak === 'boolean') state.peak = p.peak;
+        if (Number.isInteger(p.level) && LEVELS[p.level]) state.level = p.level;
+        if (p.knob === 'gain' || p.knob === 'vol') state.knob = p.knob;
+        if (Array.isArray(p.memory)) {
+          p.memory.slice(0, 6).forEach((m, i) => {
+            if (Array.isArray(m) && PATTERNS.includes(m[0]) && (m[1] === '' || COLORS.includes(m[1]))) state.memory[i] = [m[0], m[1]];
+          });
+        }
+        applyIllum();
+      },
+      reset() {
+        Object.assign(state, { pattern: 'BLUE', color: '', illum: 0, peak: true, level: 1, knob: 'gain', memory: DEFAULT_MEMORY.map((m) => m.slice()) });
+        applyIllum();
+      },
+    };
+  };
+})(window);

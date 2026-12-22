@@ -125,7 +125,10 @@
 
   </main>
 
+  <div class="deck-host" id="deck" hidden></div>
+
   <div class="dock">
+    <button class="dock-btn skin-toggle" data-action="skin" type="button" title="デザインを切り替える: VFD-5000 / VFD-7000 (G)">デザイン</button>
     <button class="dock-btn settings-toggle" data-action="settings" type="button" aria-expanded="false" aria-controls="settings" title="設定を開く / 閉じる (,)">設定</button>
     <button class="dock-btn help-toggle" data-action="help" type="button" aria-expanded="false" aria-controls="help" title="操作説明を開く / 閉じる (H)">操作説明</button>
     <button class="dock-btn theater-toggle" data-action="theater" type="button" title="ディスプレイだけを大きく表示 / 元に戻す (Z)">表示拡大</button>
@@ -154,10 +157,12 @@
     <h2>操作説明</h2>
     <h3>基本</h3>
     <p>画面下の「設定」で、表示・サウンド・入力・パネルの各設定を、わかりやすい画面から変更できます。「おすすめスタイル」を選ぶと、色・パターン・動きがワンタッチで切り替わります。「そのほか」にはスリープタイマー（時間がたつと自動で電源が切れます）もあります。POWER かディスプレイをクリックで起動。起動後はディスプレイをクリックで表示モード切替（BAR → PEAK → MIRROR → CENTER → LEVEL → FAN（遠近型）→ SCOPE（波形）→ CLOCK）。EQ ボタンで 15 バンド・グラフィックイコライザーをドラッグ編集、PRESET でプリセット切替。起動時のオープニングは、クリックかキー操作でスキップできます。Mac アプリ版は起動と同時にオープニングが始まります（画面下の「設定」→「そのほか」で変更できます）。</p>
+    <h3>デザイン「VFD-7000」</h3>
+    <p>画面下の「デザイン」か <kbd>G</kbd> キーで、シャンパンシルバーの 2 段コンポ風デザインに切り替わります（32 バンド）。左の一覧かディスプレイのクリックで 10 種類の表示パターン、右下の BLUE / GREEN / AMBER / MULTI と COLOR で色を選べます（同じ色キーをもう一度押すと自動）。1〜6 のキーはメモリー（長押しで今の表示を登録）。つまみはクリックで GAIN（感度）と VOL（音量）が入れ替わります。CD の差し込み口で音声ファイルを開きます。ディスプレイ下の文字（PEAK HOLD、RESPONSE、WIDE など）もボタンです。</p>
     <h3>再生・トラック</h3>
     <p>音声ファイルは複数まとめてドラッグ＆ドロップでき、◀◀ ▶▶ でトラック送り（長押しで早送り/巻戻し）。SYS / MIC で Apple Music を見ているときは、PLAY と ◀◀ ▶▶ が Music アプリを実際に操作します（再生/一時停止、前後の曲、長押しで早送り/巻戻し）。VOL つまみと <kbd>↑</kbd><kbd>↓</kbd> キーは Music アプリの音量になり、Music 側で音量を変えるとつまみも追従します（どちらも Mac アプリ版または start.command が必要）。TAB は別タブの音声を可視化（Chrome/Edge）。Mac アプリ版では SYS キーが Mac 全体の再生音（Apple Music など）を取り込みます。曲名は音声ファイルのタグから、Music アプリの再生中の曲は Mac アプリ版（または <code>start.command</code>）で起動したときに表示されます。</p>
     <h3>キー</h3>
-    <p><kbd>P</kbd> 電源 ・ <kbd>Space</kbd> 再生/停止 ・ <kbd>M</kbd> モード ・ <kbd>B</kbd> バンド数 ・ <kbd>R</kbd> 速度 ・ <kbd>N</kbd> バーの振れ幅（LARGE / HUGE / NORMAL） ・ <kbd>A</kbd> AGC ・ <kbd>F</kbd> 30/60fps ・ <kbd>C</kbd> 表示色（<kbd>Shift</kbd>+<kbd>C</kbd> で戻る） ・ <kbd>I</kbd> キーの照明色 ・ <kbd>U</kbd> カラーパレット ・ <kbd>D</kbd> 減光 ・ <kbd>S</kbd> 同期 ・ <kbd>E</kbd> EQ ・ <kbd>X</kbd> プリセット ・ <kbd>L</kbd> DSP（残響。ファイル/デモのスピーカー出力のみ） ・ <kbd>O</kbd> ファイルを開く（パネルが開きます） ・ <kbd>T</kbd> パネル角度（▲▼ キー長押しまたは <kbd>[</kbd> <kbd>]</kbd> で無段階、角度は記憶） ・ <kbd>V</kbd> 全画面 ・ <kbd>K</kbd> 操作音 ・ <kbd>&larr;</kbd><kbd>&rarr;</kbd> トラック送り ・ <kbd>&uarr;</kbd><kbd>&darr;</kbd> 音量 ・ <kbd>1</kbd>-<kbd>4</kbd> 入力切替 ・ <kbd>Z</kbd> ディスプレイだけを大きく表示（もう一度で元に戻る） ・ <kbd>,</kbd> 設定 ・ <kbd>H</kbd> この説明の開閉</p>
+    <p><kbd>P</kbd> 電源 ・ <kbd>Space</kbd> 再生/停止 ・ <kbd>M</kbd> モード ・ <kbd>B</kbd> バンド数 ・ <kbd>R</kbd> 速度 ・ <kbd>N</kbd> バーの振れ幅（LARGE / HUGE / NORMAL） ・ <kbd>A</kbd> AGC ・ <kbd>F</kbd> 30/60fps ・ <kbd>C</kbd> 表示色（<kbd>Shift</kbd>+<kbd>C</kbd> で戻る） ・ <kbd>I</kbd> キーの照明色 ・ <kbd>U</kbd> カラーパレット ・ <kbd>D</kbd> 減光 ・ <kbd>S</kbd> 同期 ・ <kbd>E</kbd> EQ ・ <kbd>X</kbd> プリセット ・ <kbd>L</kbd> DSP（残響。ファイル/デモのスピーカー出力のみ） ・ <kbd>O</kbd> ファイルを開く（パネルが開きます） ・ <kbd>T</kbd> パネル角度（▲▼ キー長押しまたは <kbd>[</kbd> <kbd>]</kbd> で無段階、角度は記憶） ・ <kbd>V</kbd> 全画面 ・ <kbd>K</kbd> 操作音 ・ <kbd>&larr;</kbd><kbd>&rarr;</kbd> トラック送り ・ <kbd>&uarr;</kbd><kbd>&darr;</kbd> 音量 ・ <kbd>1</kbd>-<kbd>4</kbd> 入力切替 ・ <kbd>G</kbd> デザイン切替 ・ <kbd>Z</kbd> ディスプレイだけを大きく表示（もう一度で元に戻る） ・ <kbd>,</kbd> 設定 ・ <kbd>H</kbd> この説明の開閉</p>
     <h3>そのほか</h3>
     <p>つまみはドラッグ/ホイール/矢印キーで回転、ダブルクリックで初期位置へ。ディスプレイ上でホイールを回すと明るさを 13 段階で調整できます（DIM キーで標準/減光を切替）。左下の小さな穴（RESET）で設定を工場出荷状態に戻して再起動します。ウィンドウを広げると、パネル全体がそれに合わせて大きくなります。</p>
   </section>
@@ -168,6 +173,7 @@
   <script src="js/tags.js"></script>
   <script src="js/audio-engine.js"></script>
   <script src="js/vfd-renderer.js"></script>
+  <script src="js/deck.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/main.js"></script>
 </body>

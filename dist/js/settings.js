@@ -203,15 +203,23 @@
         rows: [
           {
             title: 'おすすめスタイル',
-            desc: '色・表示パターン・動きをまとめて切り替えます。選んだあとで、下の項目を個別に変えられます。',
+            desc: (s) => (s.skin === 'deck' ? 'VFD-5000 用の組み合わせです。選ぶと VFD-5000 に切り替わります。' : '色・表示パターン・動きをまとめて切り替えます。選んだあとで、下の項目を個別に変えられます。'),
             control: () => looksControl(() => api.looks(), (id) => api.applyLook(id)),
             get: (s) => s.look,
           },
           {
             title: '表示パターン',
+            only: (s) => s.skin !== 'deck',
             desc: '音の見せ方を選びます。画面をクリックしても切り替わります。',
             control: () => choiceControl(api.modes.map((m, i) => ({ value: i, label: MODE_JA[m] || m })), (v) => api.setMode(v), 4),
             get: (s) => s.mode,
+          },
+          {
+            title: '表示パターン（VFD-7000）',
+            only: (s) => s.skin === 'deck',
+            desc: '画面や左の一覧をクリックしても切り替わります。色と照明は本体のキーで選びます。',
+            control: () => choiceControl(api.deckPatterns.map((n) => ({ value: n, label: n })), (v) => api.setDeckPattern(v), 5),
+            get: (s) => s.deckPattern,
           },
           {
             title: 'パターンの自動切り替え',
@@ -221,6 +229,7 @@
           },
           {
             title: 'バーの本数',
+            only: (s) => s.skin !== 'deck',
             desc: '棒の数です。少ないほど太く、大きく見えます。',
             control: () => choiceControl([{ value: 9, label: '9 本' }, { value: 13, label: '13 本' }, { value: 15, label: '15 本' }], (v) => api.setBands(v), 3),
             get: (s) => s.bands,
@@ -245,6 +254,7 @@
           },
           {
             title: '表示の色',
+            only: (s) => s.skin !== 'deck',
             desc: (s) => '現在の色：' + s.themeName + '。たくさんの色や、自由に作れる色があります。',
             control: () => buttonsControl([{ label: 'カラーを選ぶ', kind: 'primary', keepFocus: true, onClick: () => api.openPalette() }]),
           },
@@ -273,6 +283,12 @@
             get: (s) => s.fps,
           },
           {
+            title: 'デザイン',
+            desc: '本体の見た目を切り替えます。VFD-7000 はシルバーの 2 段コンポ風で、32 バンド・10 種類の表示パターンがあります。',
+            control: () => choiceControl([{ value: 'classic', label: 'VFD-5000' }, { value: 'deck', label: 'VFD-7000' }], (v) => api.setSkin(v), 2),
+            get: (s) => s.skin,
+          },
+          {
             title: 'ディスプレイだけを大きく表示',
             desc: 'つまみやキーを隠して、表示部をウィンドウいっぱいに広げます。',
             control: () => switchControl((v) => api.setTheater(v), 'ディスプレイだけを大きく表示'),
@@ -298,6 +314,7 @@
           },
           {
             title: '細かい音質調整',
+            only: (s) => s.skin !== 'deck',
             desc: 'ディスプレイ上で、15 の帯域をドラッグして自由に調整します。もう一度押すと終了します。',
             control: () => buttonsControl([{ label: '調整画面を開く / 閉じる', keepFocus: true, onClick: () => api.toggleEqEdit() }]),
           },
@@ -372,12 +389,14 @@
         rows: [
           {
             title: 'パネルの角度',
+            only: (s) => s.skin !== 'deck',
             desc: '本体の傾きを変えます。見やすい角度に合わせてください。',
             control: () => sliderControl({ label: 'パネルの角度', min: -8, max: 22, lo: '前に傾ける', hi: '後ろに傾ける', format: (v) => (v > 0 ? '+' : '') + v + '°', onInput: (v) => api.setAngle(v, false) }),
             get: (s) => Math.round(s.angle),
           },
           {
             title: '角度のおすすめ',
+            only: (s) => s.skin !== 'deck',
             desc: 'ワンタッチで切り替えます。',
             control: () =>
               buttonsControl([
@@ -388,6 +407,7 @@
           },
           {
             title: 'キーの照明の色',
+            only: (s) => s.skin !== 'deck',
             desc: (s) => '現在の色：' + s.illumName + '。「自動」のときは表示の色に合わせます。',
             control: () => buttonsControl([{ label: 'カラーを選ぶ', kind: 'primary', keepFocus: true, onClick: () => api.openPalette() }]),
           },
