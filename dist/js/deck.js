@@ -76,7 +76,7 @@
   }
   // colour of a cell at frequency position x (0..1) and height y (0..1)
   function colorAt(id, x, y) {
-    if (id === 'FL') return y > 0.83 ? [255, 104, 66] : [96, 246, 214];
+    if (id === 'FL') return y > 0.83 ? [255, 98, 56] : [88, 255, 204];
     if (id === 'MULTI') return multi(x);
     if (id === 'TRAFFIC') return y > 0.8 ? [255, 70, 50] : y > 0.58 ? [255, 205, 60] : [90, 255, 120];
     return SOLID[id] || SOLID.BLUE;
@@ -236,6 +236,93 @@
     g.fillRect(0, 0, w, h);
   }
 
+  // The works of the display tube that can be seen through its face: the glass envelope and its frit seal, the
+  // springs that hold the filaments taut, the getter's silver stain, and the row of leads along the bottom.
+  function paintTube(c, w, h, s, lw, lh) {
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.setTransform(s, 0, 0, s, 0, 0);
+    const metal = (x0, y0, x1, y1) => {
+      const m = g.createLinearGradient(x0, y0, x1, y1);
+      m.addColorStop(0, 'rgba(225,228,222,0.9)');
+      m.addColorStop(0.5, 'rgba(130,134,128,0.85)');
+      m.addColorStop(1, 'rgba(70,72,68,0.85)');
+      return m;
+    };
+    const ring = (inset, r, width, style) => {
+      g.strokeStyle = style;
+      g.lineWidth = width;
+      g.beginPath();
+      g.roundRect(inset, inset, lw - inset * 2, lh - inset * 2, r);
+      g.stroke();
+    };
+    // getter flash in one corner, with the faint colours at its rim
+    const gx = lw - 16;
+    const stain = g.createRadialGradient(gx, 34, 2, gx, 34, 40);
+    stain.addColorStop(0, 'rgba(190,196,200,0.5)');
+    stain.addColorStop(0.45, 'rgba(105,108,112,0.45)');
+    stain.addColorStop(0.7, 'rgba(120,80,130,0.22)');
+    stain.addColorStop(0.85, 'rgba(70,110,120,0.14)');
+    stain.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = stain;
+    g.fillRect(lw - 58, 0, 58, 80);
+    // filament supports: a bus bar at each end, a tab and a coil spring per wire
+    g.globalAlpha = 0.75;
+    for (const [x, dir] of [[9, 1], [lw - 9, -1]]) {
+      g.fillStyle = metal(x - 3, 0, x + 3, 0);
+      g.fillRect(x - 2.5, 14, 5, lh - 34);
+      for (let y = 22; y < lh - 8; y += 37) {
+        g.fillStyle = metal(0, y - 4, 0, y + 4);
+        g.fillRect(dir > 0 ? x : x - 9, y - 3.5, 9, 7);
+        g.strokeStyle = 'rgba(205,200,188,0.8)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(x + dir * 9, y);
+        for (let k = 1; k <= 8; k++) g.lineTo(x + dir * (9 + k * 1.8), y + (k === 8 ? 0 : k % 2 ? -3 : 3));
+        g.stroke();
+        g.fillStyle = 'rgba(40,42,40,0.9)';
+        g.beginPath();
+        g.arc(x, y, 1.6, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // leads coming out through the seal
+    g.globalAlpha = 0.55;
+    for (let x = 52; x < lw - 52; x += 12.5) {
+      g.fillStyle = metal(x, 0, x + 4, 0);
+      g.fillRect(x, lh - 8, 4, 8);
+      g.fillRect(x - 1, lh - 10, 6, 3);
+      g.strokeStyle = 'rgba(150,140,110,0.3)';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x + 2, lh - 10);
+      g.lineTo(x + 2 + (x < lw / 2 ? 5 : -5), lh - 17);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    ring(7, 13, 2.4, 'rgba(160,152,128,0.34)'); // frit seal
+    ring(9.4, 11, 1, 'rgba(0,0,0,0.5)');
+    ring(2, 17, 3.2, 'rgba(188,214,220,0.3)'); // edge of the glass
+    ring(4.4, 15, 1.2, 'rgba(0,0,0,0.55)');
+    const shine = g.createLinearGradient(0, 0, lw, 0);
+    shine.addColorStop(0, 'rgba(255,255,255,0)');
+    shine.addColorStop(0.18, 'rgba(255,255,255,0.45)');
+    shine.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+    shine.addColorStop(0.82, 'rgba(255,255,255,0.3)');
+    shine.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = shine;
+    g.fillRect(16, 2.6, lw - 32, 1.3);
+    g.fillRect(16, lh - 3.2, lw - 32, 0.8);
+    // the sealed-off exhaust tip
+    g.fillStyle = metal(0, lh - 34, 0, lh - 22);
+    g.beginPath();
+    g.ellipse(lw - 30, lh - 22, 9, 6, 0, 0, Math.PI * 2);
+    g.globalAlpha = 0.45;
+    g.fill();
+    g.globalAlpha = 1;
+  }
+
   // A lit layer with its halo: draw into .g, then composite() puts the blurred copies under the crisp one.
   class Glow {
     constructor(view) {
@@ -279,6 +366,7 @@
         fg.fillRect(0, y * s, f.width, Math.max(1, s * 0.6));
       }
       paintOldGlass(this.old, this.view.width, this.view.height, s, h);
+      if (this.tube) paintTube(this.works || (this.works = canvas()), this.view.width, this.view.height, s, w, h);
       this.mips.forEach((m, i) => {
         m.width = Math.max(1, Math.round((w * s) / (2 << i)));
         m.height = Math.max(1, Math.round((h * s) / (2 << i)));
@@ -325,7 +413,7 @@
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(this.base, 0, 0);
       ctx.globalCompositeOperation = 'lighter';
-      const weights = this.aged && !this.small ? [0.46, 0.62, 0.8] : [0.28, 0.4, 0.5];
+      const weights = this.aged && !this.small ? [0.55, 0.74, 0.95] : [0.28, 0.4, 0.5];
       for (let i = 0; i < 3; i++) {
         ctx.globalAlpha = weights[i] * gain;
         ctx.drawImage(this.mips[i], 0, 0, width, height);
@@ -346,6 +434,10 @@
       // the grid only shows where there is glass behind it (not across the metal around the receiver window)
       ctx.globalCompositeOperation = 'source-atop';
       ctx.drawImage(this.aged ? this.old : this.front, 0, 0);
+      if (this.aged && this.tube) {
+        if (this.grids) ctx.drawImage(this.grids, 0, 0);
+        ctx.drawImage(this.works, 0, 0);
+      }
       if (this.ink) ctx.drawImage(this.ink, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
     }
@@ -700,6 +792,7 @@
       }
     })(film.getContext('2d'));
     const main = new Glow(analyzer);
+    main.tube = true;
     const sub = new Glow(receiver);
     sub.small = true;
 
@@ -1185,8 +1278,8 @@
       if (L) {
         for (let c = 0; c < N; c++) {
           for (let r = 0; r < L.rows; r++) {
-            const a = vintage() ? (lit ? 0.2 : 0.11) * worn(c, r) : lit ? 0.135 : 0.07;
-            g.fillStyle = rgba(mix(colorAt(col, c / (N - 1), r / (L.rows - 1)), [150, 165, 160], 0.45), a);
+            const a = vintage() ? (lit ? 0.27 : 0.17) * worn(c, r) : lit ? 0.135 : 0.07;
+            g.fillStyle = rgba(mix(colorAt(col, c / (N - 1), r / (L.rows - 1)), vintage() ? [196, 204, 188] : [150, 165, 160], vintage() ? 0.66 : 0.45), a);
             quad(g, L.cell(c, r));
           }
         }
@@ -1200,10 +1293,78 @@
       g.fillRect(0, 0, G.w, 34);
     }
 
+    let gridKey = '';
+    function paintGrids() {
+      const k = state.pattern + '|' + N + '|' + main.view.width + '|' + main.view.height;
+      if (k === gridKey) return;
+      gridKey = k;
+      const c2 = main.grids || (main.grids = canvas());
+      c2.width = main.view.width;
+      c2.height = main.view.height;
+      const L = LAYOUTS[state.pattern];
+      if (!L || !['BLUE', 'FALL', 'ECHO', 'DIGI', 'ICE', 'TRI'].includes(state.pattern)) return;
+      const g = c2.getContext('2d');
+      g.setTransform(main.s, 0, 0, main.s, 0, 0);
+      const boxes = [];
+      for (let c = 0; c < N; c++) {
+        const xs = [];
+        const ys = [];
+        for (let r = 0; r < L.rows; r++) {
+          const p = L.cell(c, r);
+          for (let i = 0; i < p.length; i += 2) {
+            xs.push(p[i]);
+            ys.push(p[i + 1]);
+          }
+        }
+        boxes.push([Math.min(...xs) - 5, Math.min(...ys) - 4, Math.max(...xs) + 5, Math.max(...ys) + 3]);
+      }
+      const R0 = 3.4;
+      const hw = R0 * Math.sqrt(3);
+      for (const [x0, y0, x1, y1] of boxes) {
+        g.save();
+        g.beginPath();
+        g.rect(x0, y0, x1 - x0, y1 - y0);
+        g.clip();
+        g.strokeStyle = 'rgba(176,186,170,0.2)';
+        g.lineWidth = 0.6;
+        g.beginPath();
+        for (let row = 0, y = y0; y < y1 + R0; row++, y += R0 * 1.5) {
+          for (let x = x0 + (row % 2 ? hw / 2 : 0); x < x1 + hw; x += hw) {
+            for (let j = 0; j < 4; j++) {
+              const a = Math.PI / 6 + (j * Math.PI) / 3;
+              if (j) g.lineTo(x + R0 * Math.cos(a), y + R0 * Math.sin(a));
+              else g.moveTo(x + R0 * Math.cos(a), y + R0 * Math.sin(a));
+            }
+          }
+        }
+        g.stroke();
+        g.restore();
+        g.strokeStyle = 'rgba(170,176,160,0.42)';
+        g.lineWidth = 0.9;
+        g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        // the tab that feeds the grid
+        g.fillStyle = 'rgba(170,176,160,0.45)';
+        g.fillRect((x0 + x1) / 2 - 2, y0 - 5, 4, 5);
+      }
+      // anode wiring on the substrate, between the grids
+      g.strokeStyle = 'rgba(176,148,100,0.3)';
+      g.lineWidth = 0.8;
+      for (let c = 0; c + 1 < N; c++) {
+        const x = (boxes[c][2] + boxes[c + 1][0]) / 2;
+        for (const dx of [-1.6, 1.6]) {
+          g.beginPath();
+          g.moveTo(x + dx, boxes[c][1] + 8);
+          g.lineTo(x + dx, boxes[c][3]);
+          g.stroke();
+        }
+      }
+    }
+
     function drawAnalyzer(f) {
       const lit = f.lit;
       if (state.pattern === 'DISC' && f.power) discAngle += f.dt * (0.35 + f.activity * 1.8);
       main.aged = vintage();
+      if (main.aged) paintGrids();
       main.printLayer();
       paintBase(lit);
       const g = main.begin();
@@ -1490,7 +1651,7 @@
       const off = cols > COLS ? Math.floor(Math.max(0, f.now - scroll.start - 1800) / 45) % (cols + 40) : 0;
       const w = Math.round(TITLE.w * px);
       const h = Math.round(TITLE.h * px);
-      const k = t + '|' + off + '|' + f.lit + '|' + w + '|' + f.dim;
+      const k = t + '|' + off + '|' + f.lit + '|' + w + '|' + f.dim + '|' + state.finish;
       if (k === titleKey) return;
       titleKey = k;
       if (title.width !== w || title.height !== h) {
@@ -1498,14 +1659,29 @@
         title.height = ghostDots.height = h;
         const gg = ghostDots.getContext('2d');
         gg.setTransform(px, 0, 0, px, 0, 0);
-        gg.fillStyle = 'rgba(120,170,160,0.11)';
+        gg.fillStyle = 'rgba(170,196,176,0.13)';
         for (let c = 0; c < COLS; c++) for (let r = 0; r < 16; r++) gg.fillRect(4 + c * DOT, 0.8 + r * DOT, DOT * 0.74, DOT * 0.74);
       }
       const g = title.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, w, h);
       g.drawImage(ghostDots, 0, 0);
-      if (!f.lit || !t) return;
+      const wires = () => {
+        if (!vintage()) return;
+        g.setTransform(px, 0, 0, px, 0, 0);
+        for (const y of [11, 22, 33]) {
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(0, y + 1, TITLE.w, 0.9);
+          g.fillStyle = 'rgba(255,165,120,0.34)';
+          g.fillRect(0, y, TITLE.w, 0.8);
+        }
+        g.strokeStyle = 'rgba(188,214,220,0.34)';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.roundRect(0.8, 0.8, TITLE.w - 1.6, TITLE.h - 1.6, 7);
+        g.stroke();
+      };
+      if (!f.lit || !t) return wires();
       g.setTransform(px, 0, 0, px, 0, 0);
       // every lit dot twice: a soft halo, then the dot itself
       const lamp = (col, row, size) => {
@@ -1541,6 +1717,7 @@
         draw(-off);
         draw(cols + 40 - off);
       }
+      wires();
     }
 
     // ---- per frame ----
